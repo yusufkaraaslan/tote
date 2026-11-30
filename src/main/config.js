@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
-const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json'];
+const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -37,6 +37,7 @@ function validData(name, data) {
   if (name === 'providers.json' || name === 'cli-profiles.json') return Array.isArray(data);
   if (!record(data)) return false;
   if (name === 'apps.json' || name === 'workspaces.json') return Array.isArray(data.list);
+  if (name === 'update-schedule.json') return [6, 24].includes(data.intervalHours) && Number.isSafeInteger(data.lastCheckedAt) && data.lastCheckedAt >= 0;
   if (name === 'views.json') return Object.values(data).every(record);
   return true;
 }

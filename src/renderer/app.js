@@ -3660,7 +3660,19 @@ tote.onUpdateGuard?.(async ({ token, release }) => {
     if (updateGuardToken === token) tote.updateGuardReply(token, clean);
   } catch { if (updateGuardToken === token) tote.updateGuardReply(token, false); }
 });
+const updateInterval = $('#set-update-interval');
+updateInterval.onchange = async () => {
+  updateInterval.disabled = true;
+  try { renderUpdateProgress(await tote.setUpdateInterval(Number(updateInterval.value))); }
+  catch (error) {
+    $('#set-update-status').textContent = error.message;
+  } finally {
+    updateInterval.disabled = false;
+  }
+};
 function renderUpdateProgress(s) {
+  if (s.automatic != null) $('#set-update-schedule').hidden = !s.automatic;
+  if (s.intervalHours && !updateInterval.disabled) updateInterval.value = String(s.intervalHours);
   if (s.automatic != null) $('#set-update-policy').textContent = s.automatic
     ? 'Tote downloads verified updates automatically and applies them the next time you open it. You can also install a ready update now.'
     : 'Check GitHub for a stable release.';

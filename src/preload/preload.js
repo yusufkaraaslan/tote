@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('tote', {
   hostDiagnostics: () => ipcRenderer.invoke('device:diagnostics'),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
   openUpdate: () => ipcRenderer.invoke('updates:open'),
+  setUpdateInterval: hours => ipcRenderer.invoke('updates:setInterval', hours),
   updateStatus: () => ipcRenderer.invoke('updates:status'),
   downloadUpdate: () => ipcRenderer.invoke('updates:download'),
   cancelUpdate: () => ipcRenderer.invoke('updates:cancel'),

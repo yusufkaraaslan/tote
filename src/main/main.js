@@ -8,7 +8,7 @@
 // views, terminals -- and serves VIEWERS. Every window is a viewer with its own
 // active space. This file is the viewer side: windows, web sessions, native
 // apps, the wizard, and the IPC routing in front of the host.
-const { app, BrowserWindow, ipcMain, dialog, shell, session, webContents, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session, webContents, Menu, clipboard, powerMonitor } = require('electron');
 const { editMenu } = require('./editMenu');
 const path = require('path');
 const fs = require('fs');
@@ -1015,7 +1015,13 @@ const updateGuard = require('./updateGuard').createGuard({
     return result.response === 1;
   },
 });
-ipcMain.handle('updates:status', () => selfUpdater.status());
+const updateStatus = () => ({ ...selfUpdater.status(), intervalHours: updateSchedule?.preference.intervalHours });
+ipcMain.handle('updates:status', updateStatus);
+ipcMain.handle('updates:setInterval', (_event, hours) => {
+  if (!updateSchedule || !selfUpdater.automatic()) throw Error('Automatic updates require a writable Linux AppImage.');
+  updateSchedule.setIntervalHours(hours);
+  return updateStatus();
+});
 ipcMain.handle('updates:download', () => selfUpdater.start());
 ipcMain.handle('updates:cancel', () => { selfUpdater.cancel(); return true; });
 async function reopenUpdatedDesktop(target) {
@@ -1032,7 +1038,8 @@ ipcMain.handle('updates:install', async () => {
   } finally { installingUpdate = false; }
 });
 const startupOptions = () => ({ ...hostLaunch, dataDir: app.getPath('userData') });
-let hostOperation, hostRetry, updateTimer;
+let hostOperation, hostRetry, updateSchedule;
+const resumeUpdateSchedule = () => updateSchedule?.refresh();
 let quitting = false, hostUpdateError = '';
 function runHostOperation(action) {
   if (quitting || hostOperation || installingUpdate) throw Error('Another host or update operation is running.');
@@ -1147,16 +1154,18 @@ if (!gotLock) {
     registerHostChannels();
     setupAllProviderSessions();
     detectApps();
+    if (selfUpdater.automatic()) {
+      updateSchedule = new (require('./updateSchedule').UpdateSchedule)(configStore, () => selfUpdater.checkAutomatically());
+    }
     await createWindow();
     if (app.isPackaged && [0, 1].includes(Updates.compare(app.getVersion(), status.version))) {
       try { hostStartup.refreshEnabled(startupOptions(), file => shell.readShortcutLink(file)); }
       catch (error) { console.warn('Host sign-in update:', error.message); }
     }
     if (Updates.compare(app.getVersion(), status.version) === 1) scheduleHostUpgrade();
-    if (selfUpdater.automatic()) {
-      void selfUpdater.checkAutomatically();
-      updateTimer = setInterval(() => selfUpdater.checkAutomatically(), 6 * 60 * 60 * 1000);
-      updateTimer.unref();
+    if (updateSchedule) {
+      updateSchedule.start();
+      powerMonitor.on('resume', resumeUpdateSchedule);
     }
 
     app.on('activate', () => {
@@ -1167,7 +1176,11 @@ if (!gotLock) {
   // Quit ends the viewer and its setup jobs. Host sessions, sharing and
   // watchers belong to the detached process and keep running.
   app.on('will-quit', event => {
-    clearTimeout(hostRetry); clearInterval(updateTimer);
+    clearTimeout(hostRetry);
+    if (updateSchedule) {
+      updateSchedule.stop();
+      powerMonitor.removeListener('resume', resumeUpdateSchedule);
+    }
     if (hostOperation) {
       event.preventDefault();
       if (!quitting) hostOperation.then(() => app.quit(), () => app.quit());

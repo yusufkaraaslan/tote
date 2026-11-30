@@ -505,7 +505,7 @@ See [Android diagnostics and physical-device checks](mobile/README.md#diagnostic
 
 ### Releases and update checks
 
-A writable Linux AppImage checks for stable updates when Tote opens and every six hours while it runs. It downloads and verifies the update in the background, then installs it on the next launch. To apply it sooner, use **Settings → About → Install and reopen**. The background host adopts the installed desktop version once its last terminal exits. Android users can download a verified production APK from **Updates** and confirm installation in Android. Linux package-managed installations use their package manager. See [update installation and recovery](docs/self-updates.md).
+A writable Linux AppImage checks at startup and every six hours by default. Choose **Daily** in **Settings → About** to check once every 24 hours instead. Tote remembers the last automatic check and catches up when you reopen the app or wake the computer. It downloads and verifies the update in the background, then installs it on the next launch. To apply it sooner, use **Settings → About → Install and reopen**. The background host adopts the installed desktop version once its last terminal exits. Android users can download a verified production APK from **Updates** and confirm installation in Android. Linux package-managed installations use their package manager. See [update installation and recovery](docs/self-updates.md).
 
 Desktop and Android share version **0.5.0**. Version checks, preview packaging, signed-release configuration, checksums, and the draft-release workflow are documented in [Releases and updates](docs/releases.md). See the [0.5.0 release notes](docs/releases/v0.5.0.md) for changes, upgrade instructions and verification limits.
 

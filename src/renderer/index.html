@@ -225,6 +225,13 @@
           <p class="lede">tote — one window for all your agents.</p>
           <div class="set-row"><span class="grow"><span class="name">version</span></span><span class="val" id="set-version"></span></div>
           <p class="lede" id="set-update-policy">Check GitHub for a stable release.</p>
+          <div id="set-update-schedule" hidden>
+            <label for="set-update-interval">Automatically check and download updates</label>
+            <select id="set-update-interval">
+              <option value="6">At startup and every 6 hours</option>
+              <option value="24">Daily</option>
+            </select>
+          </div>
           <button id="set-update-check">Check for updates</button> <button id="set-update-open" hidden>Open download page</button>
           <button id="set-update-download" hidden>Download update</button>
             <button id="set-update-install" hidden>Install and reopen</button>

@@ -22,11 +22,13 @@ fs.writeFileSync(preload, `
 const { contextBridge } = require('electron');
 let active = 'tote', diagnosticOffline = false, updatesBusy = true, updatesFail = false;
 const calls = [], sessions = [];
+let intervalHours=6;
 let hostVersion='0.4.0',hostTerminals=2;
 const list = ['Global', 'tote', 'KnitGame', 'Genesis', ...Array.from({length: 20}, (_, i) => 'Project ' + (i + 1))].map((name, i) => ({ id: i === 0 ? 'global' : name, name, path: '/preview/' + name }));
 const api = Object.fromEntries(${JSON.stringify(names)}.map(name => [name, name.startsWith('on') ? () => {} : async () => null]));
 Object.assign(api, {
-  updateStatus: async () => ({phase:'idle'}),
+  updateStatus: async () => ({phase:'idle', automatic:true, intervalHours}),
+  setUpdateInterval: async hours => { intervalHours=hours; return api.updateStatus(); },
   hostStatus: async () => ({running:true,version:hostVersion,viewerVersion:'0.5.0',terminals:hostTerminals}),
   testHostIdle: async () => {hostTerminals=0;},
   hostUpgrade: async () => {calls.push({method:'hostUpgrade'});hostVersion='0.5.0';return {upgraded:true};},
@@ -135,6 +137,10 @@ app.whenReady().then(async () => {
     assert.equal(await run("document.querySelector('#host-upgrade').hidden"),true,'upgraded host matches viewer');
     assert.equal(await run("tote.testCalls().then(c=>c.filter(x=>x.method==='hostUpgrade').length)"),1);
     await run("document.querySelector('#set-update-check').click()");await settle();
+    assert.equal(await run("document.querySelector('#set-update-schedule').hidden"), false);
+    assert.equal(await run("document.querySelector('#set-update-interval').value"), '6');
+    await run("const intervalSelect = document.querySelector('#set-update-interval'); intervalSelect.value='24'; intervalSelect.onchange()");
+    assert.equal(await run("(async () => (await tote.updateStatus()).intervalHours)()"), 24);
     assert.equal(await run("document.querySelector('#set-update-open').disabled"),true);
     assert.match(await run("document.querySelector('#set-update-advice').textContent"),/2 host terminals/);
     await run("tote.testUpdates(false).then(()=>document.querySelector('#set-update-check').click())");await settle();

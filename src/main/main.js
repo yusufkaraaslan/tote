@@ -1011,38 +1011,62 @@ const updateGuard = require('./updateGuard').createGuard({
     const result = await dialog.showMessageBox(focusedWindow(), { type:'question',
       buttons:['Cancel', 'Install and reopen Tote'], defaultId:0, cancelId:0,
       message:'Install the downloaded desktop update?',
-      detail:'Save any drafts in provider web tabs first. All desktop windows will close. Your background host and its agents will keep running. The host can be upgraded separately after you finish its sessions.' });
+      detail:'Save any drafts in provider web tabs first. All desktop windows will close. Running terminals stay connected to their host until they finish.' });
     return result.response === 1;
   },
 });
-ipcMain.handle('updates:status', () => selfUpdater.restore());
+ipcMain.handle('updates:status', () => selfUpdater.status());
 ipcMain.handle('updates:download', () => selfUpdater.start());
 ipcMain.handle('updates:cancel', () => { selfUpdater.cancel(); return true; });
+async function reopenUpdatedDesktop(target) {
+  await require('./selfUpdate').relaunchAppImage(target, process.argv.slice(1));
+  ptys?.killAll(); host?.close();
+  app.releaseSingleInstanceLock();
+  app.exit(0);
+}
 ipcMain.handle('updates:install', async () => {
-  if (installingUpdate || upgradingHost) throw Error('Another update operation is running.');
+  if (installingUpdate || hostOperation) throw Error('Another update operation is running.');
   installingUpdate = true;
   try {
-    return await selfUpdater.install(updateGuard, target => {
-      app.relaunch({ execPath:target, args:process.argv.slice(1) });
-      // Guards and explicit confirmation have completed. A provider's unload
-      // handler must not strand an old viewer after its binary was replaced.
-      // These are viewer connections/setup PTYs, never the detached host.
-      ptys.killAll(); host.close(); app.exit(0);
-    });
+    return await selfUpdater.install(updateGuard, reopenUpdatedDesktop);
   } finally { installingUpdate = false; }
 });
 const startupOptions = () => ({ ...hostLaunch, dataDir: app.getPath('userData') });
+let hostOperation, hostRetry, updateTimer;
+let quitting = false, hostUpdateError = '';
+function runHostOperation(action) {
+  if (quitting || hostOperation || installingUpdate) throw Error('Another host or update operation is running.');
+  hostOperation = Promise.resolve().then(action).finally(() => { hostOperation = null; });
+  return hostOperation;
+}
+function scheduleHostUpgrade(delay = 0) {
+  clearTimeout(hostRetry);
+  if (quitting || !app.isPackaged) return;
+  hostRetry = setTimeout(async () => {
+    if (hostOperation || installingUpdate) return scheduleHostUpgrade(15000);
+    try {
+      const result = await runHostOperation(() => require('./updates').upgradeHost({
+        host, current: app.getVersion(), runtimeId:hostLaunch.id, confirm: () => !quitting,
+      }));
+      hostUpdateError = '';
+      if (!result.deferred) return;
+    } catch (error) { hostUpdateError = error.message; }
+    scheduleHostUpgrade(15000);
+  }, delay);
+  hostRetry.unref();
+}
 ipcMain.handle('host:status', async () => {
   const status = await host.admin('local:status').catch(error => ({ running: false, error: error.message }));
-  return { ...status, viewerVersion:app.getVersion(), startAtLogin: hostStartup.enabled(startupOptions()) };
+  return { ...status, viewerVersion:app.getVersion(), automatic:app.isPackaged, updateError:hostUpdateError || status.updateError,
+    startAtLogin: hostStartup.enabled(startupOptions()) };
 });
-ipcMain.handle('host:start', async () => {
-  if (upgradingHost || installingUpdate) throw Error('Another update operation is running.');
-  return host.start();
-});
-ipcMain.handle('host:stop', async e => {
-  if (upgradingHost || installingUpdate) throw Error('Another update operation is running.');
-  const status = await host.admin('local:status');
+ipcMain.handle('host:start', () => runHostOperation(async () => {
+  const status = await host.start();
+  if (Updates.compare(app.getVersion(), status.version) === 1) scheduleHostUpgrade();
+  return status;
+}));
+ipcMain.handle('host:stop', e => runHostOperation(() => host.withAdmin(async client => {
+  const status = await client.call('local:status');
   if (status.terminals) {
     const result = await dialog.showMessageBox(winOf(e), { type: 'warning',
       buttons: ['Cancel', 'Stop host and terminals'], defaultId: 0, cancelId: 0,
@@ -1050,20 +1074,17 @@ ipcMain.handle('host:stop', async e => {
       detail: 'Agents on this computer will stop, including sessions viewed from other devices. Reopening Tote cannot restore a stopped process.' });
     if (result.response !== 1) return { canceled: true };
   }
-  return host.admin('local:stop', [{ force: status.terminals > 0 }]);
-});
-let upgradingHost = false;
-ipcMain.handle('host:upgrade', async e => {
-  if (upgradingHost || installingUpdate) throw Error('Another update operation is running.');
-  upgradingHost = true;
-  try {
-    const result = await require('./updates').upgradeHost({host,current:app.getVersion(),confirm:async()=>
-      (await dialog.showMessageBox(winOf(e), {type:'question',buttons:['Cancel','Upgrade idle host'],defaultId:0,cancelId:0,
-        message:'Upgrade the idle background host?',detail:'Connected viewers will briefly reconnect. This action refuses if any host terminal is running.'})).response === 1});
-    if (result.upgraded && hostStartup.enabled(startupOptions())) hostStartup.setEnabled(true,startupOptions());
-    return result;
-  } finally { upgradingHost = false; }
-});
+  const result = await client.call('local:stop', [{ force: status.terminals > 0 }]);
+  clearTimeout(hostRetry);
+  return result;
+})));
+ipcMain.handle('host:upgrade', e => runHostOperation(async () => {
+  const result = await require('./updates').upgradeHost({host,current:app.getVersion(),confirm:async()=>
+    (await dialog.showMessageBox(winOf(e), {type:'question',buttons:['Cancel','Upgrade idle host'],defaultId:0,cancelId:0,
+      message:'Upgrade the idle background host?',detail:'Connected viewers will briefly reconnect. This action refuses if any host terminal is running.'})).response === 1});
+  if (result.upgraded && hostStartup.enabled(startupOptions())) hostStartup.setEnabled(true,startupOptions());
+  return result;
+}));
 ipcMain.handle('host:startup', (_e, on) => hostStartup.setEnabled(on === true, startupOptions()));
 ipcMain.handle('app:version', () => app.getVersion());
 
@@ -1112,6 +1133,12 @@ if (!gotLock) {
       return;
     }
     selfUpdater = new (require('./selfUpdate').SelfUpdater)({ dir:path.join(app.getPath('userData'),'updates'), current:app.getVersion(), protocol:require('../../release.json').protocol, target:app.isPackaged && process.platform === 'linux' ? process.env.APPIMAGE : null, check:checkUpdate });
+    // No viewer, guest draft or setup command exists yet. Network checks
+    // run after startup; a failed local install must still open this version.
+    try {
+      if (await selfUpdater.installOnLaunch(reopenUpdatedDesktop)) return;
+      if (!selfUpdater.automatic()) await selfUpdater.restore();
+    } catch (error) { console.warn('Automatic desktop update:', error.message); }
     ptys = new PtyManager(); // only short-lived setup/wizard PTYs belong to the UI
     hostLaunch = await require('./hostInstall').installRuntime({ dataDir: app.getPath('userData'), executable: process.execPath, appPath: app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '../..'), packaged: app.isPackaged });
     host = new LocalHost(app.getPath('userData'), hostLaunch);
@@ -1121,6 +1148,16 @@ if (!gotLock) {
     setupAllProviderSessions();
     detectApps();
     await createWindow();
+    if (app.isPackaged && [0, 1].includes(Updates.compare(app.getVersion(), status.version))) {
+      try { hostStartup.refreshEnabled(startupOptions(), file => shell.readShortcutLink(file)); }
+      catch (error) { console.warn('Host sign-in update:', error.message); }
+    }
+    if (Updates.compare(app.getVersion(), status.version) === 1) scheduleHostUpgrade();
+    if (selfUpdater.automatic()) {
+      void selfUpdater.checkAutomatically();
+      updateTimer = setInterval(() => selfUpdater.checkAutomatically(), 6 * 60 * 60 * 1000);
+      updateTimer.unref();
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow().catch(error => dialog.showErrorBox('Tote could not open a viewer', error.message));
@@ -1129,6 +1166,16 @@ if (!gotLock) {
 
   // Quit ends the viewer and its setup jobs. Host sessions, sharing and
   // watchers belong to the detached process and keep running.
-  app.on('before-quit', () => { ptys?.killAll(); host?.close(); });
+  app.on('will-quit', event => {
+    clearTimeout(hostRetry); clearInterval(updateTimer);
+    if (hostOperation) {
+      event.preventDefault();
+      if (!quitting) hostOperation.then(() => app.quit(), () => app.quit());
+      quitting = true;
+      return;
+    }
+    quitting = true;
+    ptys?.killAll(); host?.close();
+  });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }

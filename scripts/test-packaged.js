@@ -51,6 +51,8 @@ async function backgroundSmoke(asar) {
   assert.notEqual(launch.executable,process.execPath);
   host=new LocalHost(dir,launch);
   const status=await host.start();assert.notEqual(status.pid,process.pid);
+  assert(status.idleUpgrade, 'copied host accepts queued runtime updates');
+  await assert.rejects(host.admin('local:queueUpgrade',[launch.id]), /newer compatible/);
   let output='';
   await host.addViewer({id:'one',send(event,payload){if(event==='pty:data'){output+=payload.data;host.ack('one',payload.delivery);}}});
   await host.call('pty:spawn','one',[{sid:'packaged-host',profileId:'shell',cols:92,rows:26}]);

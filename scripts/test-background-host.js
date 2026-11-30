@@ -54,6 +54,7 @@ test('host owns a singleton endpoint and refuses unauthenticated or remote admin
       assert(catalog.some(p => p.id === 'dsh-local' && !p.url && !p.local));
       assert.equal(await remote.call('web:open', [{ wsId:'a', providerId:'dsh-local' }]), 'dsh-local');
       await assert.rejects(remote.call('local:stop', [{ force: true }]), /Not callable/);
+      await assert.rejects(remote.call('local:queueUpgrade', ['a'.repeat(24)]), /Not callable/);
       await assert.rejects(remote.call('local:settings', [{}]), /Not callable/);
     } finally { remote.close(); await server.stop(); }
   } finally { host.close(); await runtime.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -220,4 +221,81 @@ test('packaged runtime is copied once and remains available after replacing desk
     assert.equal(fs.readFileSync(first.entry.split(path.sep + 'src' + path.sep)[0], 'utf8'), 'old code');
     assert.equal(fs.readFileSync(second.entry.split(path.sep + 'src' + path.sep)[0], 'utf8'), 'new code');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('only a completed newer compatible sibling runtime can be queued', () => {
+  const { successorRuntime } = require('../src/main/hostInstall');
+  const dataDir = fixture();
+  const active = 'a'.repeat(24), id = 'b'.repeat(24);
+  const cache = path.join(dataDir,'host-runtimes');
+  const files = runtime => ({
+    executable:path.join(cache, runtime, 'app', 'tote'),
+    entry:path.join(cache, runtime, 'app', 'resources', 'app.asar', 'src', 'host', 'daemon.js'),
+  });
+  const options = {dataDir, ...files(active), current:'0.5.12', protocol:1, id};
+  try {
+    const next = files(id);
+    fs.mkdirSync(path.dirname(next.entry), {recursive:true});
+    fs.writeFileSync(next.executable, '', {mode:0o700});
+    fs.writeFileSync(next.entry, '');
+    const release = path.resolve(path.dirname(next.entry),'../../release.json');
+    fs.writeFileSync(release, JSON.stringify({version:'0.5.13',protocol:1}));
+    assert.throws(() => successorRuntime(options), /complete/);
+    fs.writeFileSync(path.join(cache,id,'complete'),id);
+    assert.deepEqual(successorRuntime(options), {...next,version:'0.5.13'});
+    assert.throws(() => successorRuntime({...options,id:'../other'}), /installed/);
+    for (const change of [{version:'0.5.12',protocol:1},{version:'0.5.11',protocol:1},{version:'0.5.13',protocol:2}]) {
+      fs.writeFileSync(release, JSON.stringify(change));
+      assert.throws(() => successorRuntime(options), /newer compatible/);
+    }
+  } finally { fs.rmSync(dataDir,{recursive:true,force:true}); }
+});
+
+test('queued host handoff waits for the last PTY and finishes with its viewer closed', {timeout:30000}, async () => {
+  const dir = fixture();
+  const runtime = new Runtime(dir), host = new LocalHost(dir);
+  try {
+    await runtime.start();
+    runtime.successor = { executable:process.execPath, entry:path.join(ROOT,'src/host/daemon.js') };
+    await host.addViewer({id:'test', send(event,payload) {
+      if (event === 'pty:data') host.ack('test',payload.delivery);
+    }});
+    await host.call('pty:spawn','test',[{sid:'working', profileId:'probe', cols:80, rows:24}]);
+    await runtime.adoptWhenIdle();
+    assert.equal(runtime.stopping,false);
+    host.removeViewer('test');
+    await runtime.adoptWhenIdle();
+    assert.equal(runtime.stopping,false,'closing a viewer leaves its terminal alive');
+    runtime.host.sessions.kill('working');
+    await runtime.adoptWhenIdle();
+    const next = await host.admin('local:status');
+    assert.notEqual(next.pid,process.pid);
+    assert.equal(next.terminals,0);
+  } finally {
+    await runtime.stop();
+    await host.admin('local:stop',[{force:true}]).catch(()=>{});
+    host.close();
+    await pause(250);
+    await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+  }
+});
+
+test('sign-in updates follow the installed runtime while respecting disabled and other-profile entries', () => {
+  const dir = fixture();
+  const options = id => {
+    const tree = path.join(dir, 'host-runtimes', id.repeat(24), 'app');
+    return {executable:path.join(tree,'tote'),entry:path.join(tree,'src/host/daemon.js'),
+      dataDir:dir, platform:'linux',configHome:dir};
+  };
+  const { refreshEnabled } = require('../src/main/hostStartup');
+  const old = options('a'), next = options('b');
+  try {
+    refreshEnabled(next);
+    assert(!enabled(next));
+    setEnabled(true,old);
+    refreshEnabled({...next,dataDir:path.join(dir,'other')});
+    assert.equal(fs.readFileSync(plan(old).file,'utf8'),plan(old).content);
+    refreshEnabled(next);
+    assert.equal(fs.readFileSync(plan(next).file,'utf8'),plan(next).content);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });

@@ -16,11 +16,12 @@ class LocalHost {
       headers: { Authorization: 'Bearer ' + this.endpoint.token }, ...options });
   }
 
-  async admin(method, args = []) {
+  async withAdmin(action) {
     const client = this.client();
-    try { await client.connect(); return await client.call(method, args); }
+    try { await client.connect(); return await action(client); }
     finally { client.close(); }
   }
+  admin(method, args = []) { return this.withAdmin(client => client.call(method, args)); }
 
   async start() {
     if (this.starting) return this.starting;

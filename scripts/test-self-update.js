@@ -105,6 +105,7 @@ test('explicit host upgrade defers live agents, refuses a late agent and adopts 
   let stops=0, starts=0, confirmations=0;
   const confirm=async()=>{confirmations++;return true;};
   const host={admin:async()=>({version:'0.4.0',terminals:2}),start:async()=>{starts++;return {version:'0.5.0'};}};
+  host.withAdmin = action => action({call:(...args) => host.admin(...args)});
   assert.deepEqual(await upgradeHost({host,current:'0.5.0',confirm}),{deferred:true,activeTerminals:2});
   assert.equal(confirmations,0);
   host.admin=async(name,args)=>{
@@ -141,4 +142,71 @@ test('updater selects the exact AppImage architecture names produced by electron
     const m=manifest();m.files[0].name=name;
     assert.equal(U.artifact(m,{...policy,arch}).name,name);
   }
+});
+
+test('automatic checks stage once and apply offline on the next launch of the same AppImage', {skip:process.platform!=='linux'}, async () => {
+  const f = fixture();
+  const launch = target => assert.equal(target, f.target);
+  try {
+    let fetches = 0;
+    const fetch = f.updater.fetch;
+    f.updater.fetch = (...args) => { fetches++; return fetch(...args); };
+    await f.updater.checkAutomatically();
+    await f.updater.checkAutomatically();
+    assert.equal(fetches, 2, 'one manifest and one package');
+    assert.equal(f.updater.status().phase, 'ready');
+    assert.equal(fs.readFileSync(f.target, 'utf8'), 'old executable');
+
+    const reopen = target => new SelfUpdater({ ...policy, target, dir:f.updater.dir,
+      check:() => assert.fail('next-launch install must work offline') });
+    const other = path.join(f.root, 'other.AppImage');
+    fs.copyFileSync(f.target, other);
+    assert.equal(await reopen(other).installOnLaunch(launch), false);
+    assert.equal(await reopen(f.target).installOnLaunch(launch), true);
+    assert.deepEqual(fs.readFileSync(f.target), payload);
+    const installed = reopen(f.target);
+    installed.current = manifest().version;
+    assert.equal(await installed.installOnLaunch(launch), false, 'no relaunch loop');
+    const backupDir = fs.readdirSync(f.root).find(name => name.startsWith('.tote-update-'));
+    const backup = reopen(path.join(f.root, backupDir, 'previous.AppImage'));
+    await backup.checkAutomatically();
+    assert.equal(backup.automatic(), false);
+  } finally { f.close(); }
+});
+
+test('automatic checks recover from offline and damaged staging without touching the installed executable', async () => {
+  const f = fixture();
+  try {
+    const check = f.updater.check;
+    f.updater.check = async () => { throw Error('offline'); };
+    await f.updater.checkAutomatically();
+    assert.equal(f.updater.status().message, 'offline');
+    f.updater.check = check;
+    await f.updater.checkAutomatically();
+    fs.writeFileSync(path.join(f.updater.dir,'artifact'), 'broken');
+    await assert.rejects(f.updater.installOnLaunch(() => assert.fail()), /size|checksum/);
+    assert.equal(fs.readFileSync(f.target,'utf8'), 'old executable');
+    f.updater.target = null;
+    f.updater.check = () => assert.fail('unsupported package must not poll');
+    await f.updater.checkAutomatically();
+    assert.equal(await f.updater.installOnLaunch(() => assert.fail()), false);
+  } finally { f.close(); }
+});
+
+test('new host owns a queued upgrade with live sessions and a stopped host stays stopped', async () => {
+  const { upgradeHost } = require('../src/main/updates');
+  const calls = [];
+  const status = { version:'0.5.12', terminals:3, idleUpgrade:true };
+  const host = {admin:async (name, args) => {
+    calls.push([name, args]);
+    if (name === 'local:status') return status;
+    assert.equal(name, 'local:queueUpgrade');
+    return {queued:true};
+  }};
+  const options = {host, current:'0.5.13', runtimeId:'d'.repeat(24), confirm:() => assert.fail()};
+  host.withAdmin = action => action({call:(...args) => host.admin(...args)});
+  assert.deepEqual(await upgradeHost(options), {queued:true});
+  assert.deepEqual(calls.pop(), ['local:queueUpgrade', [options.runtimeId]]);
+  status.stopping = true;
+  assert.deepEqual(await upgradeHost(options), {unchanged:true});
 });

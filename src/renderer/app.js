@@ -3544,13 +3544,26 @@ function setRow(name, { tags = [], sub, title, dot } = {}) {
   return { row, sub: subEl, button };
 }
 
+let aboutTimer, hostUpdatePending = false, readingHostStatus = false;
 function showSettingsSection(sec) {
+  clearInterval(aboutTimer);
   state.settingsSec = sec;
   for (const n of document.querySelectorAll('#set-nav .ni')) n.classList.toggle('active', n.dataset.sec === sec);
   for (const x of document.querySelectorAll('#set-content .sec')) x.classList.toggle('active', x.dataset.sec === sec);
   if (sec === 'devices') renderDevicesSection();
   if (sec === 'diagnostics') refreshDiagnostics();
-  if (sec === 'about') { $('#set-version-notice').textContent = state.device?.versionNotice || ''; refreshHostStatus(); }
+  if (sec === 'about') {
+    $('#set-version-notice').textContent = state.device?.versionNotice || '';
+    refreshHostStatus();
+    const progress = () => tote.updateStatus?.().then(renderUpdateProgress).catch(() => {});
+    progress();
+    let ticks = 0;
+    aboutTimer = setInterval(() => {
+      if ($('#settings-modal').classList.contains('hidden')) return clearInterval(aboutTimer);
+      progress();
+      if (++ticks % 5 === 0 && hostUpdatePending && !readingHostStatus) refreshHostStatus();
+    }, 1000);
+  }
 }
 for (const n of document.querySelectorAll('#set-nav .ni')) n.onclick = () => showSettingsSection(n.dataset.sec);
 
@@ -3586,6 +3599,7 @@ $('#diagnostics-save').onclick = async () => {
 
 async function refreshHostStatus() {
   if (!tote.hostStatus) return; // isolated UI fixtures may not provide host controls
+  readingHostStatus = true;
   try {
     const status = await tote.hostStatus();
     $('#host-status').textContent = status.running
@@ -3593,11 +3607,18 @@ async function refreshHostStatus() {
       : status.stopping ? 'Stopping background host…' : 'Stopped or unavailable. ' + (status.error || '');
     $('#host-start').disabled = status.running || status.stopping;
     $('#host-stop').disabled = !status.running;
-    $('#host-upgrade').hidden = !status.running || window.ToteUpdates.compare(status.viewerVersion,status.version) !== 1;
+    const pending = status.running && window.ToteUpdates.compare(status.viewerVersion,status.version) === 1;
+    if (status.running) hostUpdatePending = pending && status.automatic;
+    if (pending && status.automatic) {
+      $('#host-status').textContent += status.updateError ? ' Update will retry. ' + status.updateError :
+        status.terminals ? ' The host will update automatically when its last terminal exits.' : ' Updating the host automatically.';
+    }
+    $('#host-upgrade').hidden = !pending || status.automatic;
     $('#host-upgrade').disabled = status.terminals > 0;
     $('#host-upgrade').title = status.terminals ? 'Finish host terminals before upgrading the host.' : '';
     $('#host-startup').checked = status.startAtLogin;
   } catch (error) { $('#host-status').textContent = error.message; }
+  finally { readingHostStatus = false; }
 }
 $('#host-refresh').onclick = refreshHostStatus;
 $('#host-upgrade').onclick = async () => {
@@ -3640,6 +3661,9 @@ tote.onUpdateGuard?.(async ({ token, release }) => {
   } catch { if (updateGuardToken === token) tote.updateGuardReply(token, false); }
 });
 function renderUpdateProgress(s) {
+  if (s.automatic != null) $('#set-update-policy').textContent = s.automatic
+    ? 'Tote downloads verified updates automatically and applies them the next time you open it. You can also install a ready update now.'
+    : 'Check GitHub for a stable release.';
   $('#set-update-install').hidden = s.phase !== 'ready' || s.supported === false;
   $('#set-update-cancel').hidden = s.phase !== 'downloading';
   $('#set-update-download').disabled = s.phase === 'downloading';
@@ -3647,17 +3671,15 @@ function renderUpdateProgress(s) {
     : s.phase === 'ready' ? `Tote ${s.version} is verified and ready to install.` : s.message || '';
 }
 $('#set-update-download').onclick = async () => {
-  const poll = setInterval(() => tote.updateStatus().then(renderUpdateProgress).catch(() => {}), 500);
   renderUpdateProgress({phase:'downloading'});
   try { renderUpdateProgress(await tote.downloadUpdate()); }
   catch (error) { renderUpdateProgress({phase:'error',message:error.message}); }
-  finally { clearInterval(poll); }
 };
 $('#set-update-cancel').onclick = () => tote.cancelUpdate();
 $('#set-update-install').onclick = async () => {
   $('#set-update-install').disabled = true;
   try { await tote.installUpdate(); }
-  catch (error) { $('#set-update-progress').textContent = error.message; }
+  catch (error) { $('#set-update-status').textContent = error.message; }
   finally { $('#set-update-install').disabled = false; }
 };
 
@@ -3683,7 +3705,6 @@ $('#set-update-open').onclick = async () => {
 };
 
 function renderSettings() {
-  tote.updateStatus?.().then(renderUpdateProgress).catch(() => {});
   // spaces
   const wHost = $('#settings-workspaces');
   wHost.innerHTML = '';

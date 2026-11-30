@@ -71,10 +71,22 @@ class Runtime {
       'local:webSource': ctx => { this.host.webPanes.sources.set(ctx.viewer.id, ctx.viewer); return true; },
       'local:webReply': (ctx, reply) => this.host.webPanes.reply(ctx, reply),
       'local:status': () => ({ running: !this.stopping, stopping: this.stopping, pid: process.pid, version,
-        terminals: this.host.sessions.list().filter(s => s.alive).length,
+        terminals: this.host.sessions.list().filter(s => s.alive).length, updateError:this.updateError,
+        idleUpgrade: /^[a-f0-9]{24}$/.test(path.relative(path.join(this.endpoint.dataDir, 'host-runtimes'), process.execPath).split(path.sep)[0]),
         share: { on: !!this.sharing, address: this.sharing?.address || null, error: this.shareError },
         keepAwakeError: this.awakeError, swept: this.swept }),
+      'local:queueUpgrade': (_ctx, id) => {
+        if (this.stopping) throw Error('Host is stopping.');
+        const next = require('../main/hostInstall').successorRuntime({ dataDir:this.endpoint.dataDir,
+          executable:process.execPath, entry:path.join(__dirname, 'daemon.js'), id, current:version, protocol:P.VERSION });
+        if (!this.successor || require('../shared/updates').compare(next.version, this.successor.version) === 1) {
+          this.successor = next;
+        }
+        if (!this.upgradeTimer) this.upgradeTimer = setInterval(() => this.adoptWhenIdle(), 5000);
+        return { queued:true };
+      },
       'local:stop': (_ctx, { force = false } = {}) => {
+        if (this.stopping) throw Error('Host is already stopping.');
         const active = this.host.sessions.list().filter(s => s.alive).length;
         if (active && !force) throw Error(`${active} terminals are running. Stop them explicitly before stopping the host.`);
         // Return the acknowledgement before closing the caller's transport.
@@ -107,6 +119,29 @@ class Runtime {
         return { path: landed, workspace: destination.active().name };
       },
     };
+  }
+
+  async adoptWhenIdle() {
+    if (this.stopping || this.host.sessions.list().some(session => session.alive)) return;
+    const next = this.successor;
+    try {
+      fs.accessSync(next.executable, fs.constants.X_OK);
+      fs.accessSync(next.entry, fs.constants.R_OK);
+    } catch {
+      this.updateError = 'The queued host runtime is unavailable.';
+      return;
+    }
+    // stop() bars new PTY spawns synchronously, before its first await.
+    try {
+      await this.stop();
+      const { LocalHost } = require('../main/localHost');
+      try { await new LocalHost(this.endpoint.dataDir, next).start(); }
+      catch (error) {
+        console.error('Could not start the queued runtime:', error.message);
+        await new LocalHost(this.endpoint.dataDir).start();
+      }
+    } catch (error) { console.error('Host update failed:', error.message); }
+    finally { this.onStopped?.(); }
   }
 
   applySettings() {
@@ -189,6 +224,7 @@ class Runtime {
 
   async stop() {
     if (this.stopPromise) return this.stopPromise;
+    clearInterval(this.upgradeTimer);
     this.stopping = true;
     if (this.ptys) this.ptys.stopping = true;
     this.stopPromise = (async () => {

@@ -18,8 +18,9 @@ async function installRuntime({ dataDir, executable, appPath, packaged, platform
   }
   const id = hash.digest('hex').slice(0, 24);
   const source = platform === 'darwin' ? path.resolve(executable, '../../..') : path.dirname(executable);
-  const root = path.join(dataDir, 'host-runtimes');
-  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const cache = path.join(dataDir, 'host-runtimes');
+  fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
+  const root = fs.realpathSync(cache);
   const relative = path.relative(source, root);
   if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) throw Error('Host runtime cache must be outside the app installation');
   const target = path.join(root, id);
@@ -35,6 +36,26 @@ async function installRuntime({ dataDir, executable, appPath, packaged, platform
   }
   const installedExe = path.join(app, path.relative(source, executable));
   const installedApp = path.join(app, path.relative(source, appPath));
-  return { executable: installedExe, entry: path.join(installedApp, 'src/host/daemon.js') };
+  return { executable: installedExe, entry: path.join(installedApp, 'src/host/daemon.js'), id };
 }
-module.exports = { installRuntime };
+
+// Local viewers can nominate only a completed sibling runtime. Derive both
+// launch paths from the running package rather than accepting paths over IPC.
+function successorRuntime({ dataDir, executable, entry, id, current, protocol }) {
+  const root = path.join(dataDir, 'host-runtimes');
+  const [active, ...binary] = path.relative(root, executable).split(path.sep);
+  const [source, ...script] = path.relative(root, entry).split(path.sep);
+  const runtimeId = /^[a-f0-9]{24}$/;
+  if (typeof id !== 'string' || !runtimeId.test(id) || !runtimeId.test(active) || source !== active)
+    throw Error('Expected an installed host runtime.');
+  const dir = path.join(root, id);
+  if (fs.readFileSync(path.join(dir, 'complete'), 'utf8') !== id) throw Error('Incomplete host runtime.');
+  const next = { executable:path.join(dir, ...binary), entry:path.join(dir, ...script) };
+  fs.accessSync(next.executable, fs.constants.X_OK);
+  fs.accessSync(next.entry, fs.constants.R_OK);
+  const release = JSON.parse(fs.readFileSync(path.resolve(path.dirname(next.entry), '../../release.json'), 'utf8'));
+  if (require('../shared/updates').compare(release.version, current) !== 1 || release.protocol !== protocol)
+    throw Error('Expected a newer compatible host runtime.');
+  return { ...next, version:release.version };
+}
+module.exports = { installRuntime, successorRuntime };

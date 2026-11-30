@@ -38,10 +38,12 @@ Packaged Tote copies its executable and resources into an immutable, content-key
 costs an additional application-sized copy. Existing copies are reused and are not
 automatically deleted. The desktop installer can replace its own files while an
 older host keeps running from its copy. A new UI attaches to an existing compatible
-host; it never upgrades or kills that host automatically.
+host and queues the new runtime for adoption as soon as all host terminals finish.
 
-To upgrade the host, finish agents, choose Stop host, then Start host from the new
-desktop. Re-enable sign-in startup from the new desktop to update its launch path.
+The host can complete a queued update with every viewer closed. During migration
+from a host older than 0.5.12, the desktop checks for idle time while it is open.
+Explicit Stop host cancels a pending handoff. The new desktop updates an enabled
+sign-in entry to point to its immutable runtime.
 Remove obsolete cached runtime directories only after stopping the host and
 checking that no startup entry points at them. Development launches use the source
 checkout directly; stop the development host before changing its dependencies.

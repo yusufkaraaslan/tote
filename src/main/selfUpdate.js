@@ -63,6 +63,16 @@ function appImageTarget(file) {
   fs.accessSync(path.dirname(file), fs.constants.W_OK);
   return stat;
 }
+// Electron's relaunch helper can disappear with the old AppImage mount.
+// A system shell survives the unmount and waits for the viewer's pipe to
+// close at exit. The executable and arguments are passed verbatim as argv.
+async function relaunchAppImage(target, args) {
+  const child = require('node:child_process').spawn('/bin/sh',
+    ['-c', 'read -r ignored; exec "$@" </dev/null', 'tote-update', target, ...args],
+    { detached:true, stdio:['pipe', 'ignore', 'ignore'] });
+  await require('node:events').once(child, 'spawn');
+  child.unref();
+}
 // Atomic replacement on the destination filesystem. The prior executable is
 // retained in an exclusive recovery directory; no old backup is overwritten.
 async function replaceAppImage(target, staged, artifact, assertGuard = () => {}) {
@@ -101,14 +111,24 @@ class SelfUpdater {
     try { appImageTarget(this.target); return { supported:true }; }
     catch (error) { return { supported:false, reason:error.message }; }
   }
-  status() { return { ...this.state, ...this.support() }; }
-  async prepared() {
+  status() {
+    const support = this.support();
+    return { ...this.state, ...support, automatic:this.automatic(support) };
+  }
+  automatic(support = this.support()) {
+    return support.supported && !path.basename(path.dirname(this.target)).startsWith('.tote-update-');
+  }
+  async metadata() {
     const metadata = path.join(this.dir,'manifest.json');
-    if ((await fs.promises.lstat(metadata)).size > 65536) throw Error('Invalid saved update metadata.');
+    if ((await fs.promises.lstat(metadata)).size > 80 * 1024) throw Error('Invalid saved update metadata.');
     const m = JSON.parse(await fs.promises.readFile(metadata, 'utf8'));
     const a = U.artifact(m, { current:this.current, latest:m.version, platform:'linux', arch:this.arch, protocol:this.protocol });
-    await verify(path.join(this.dir,'artifact'), a);
     return { manifest:m, artifact:a };
+  }
+  async prepared() {
+    const saved = await this.metadata();
+    await verify(path.join(this.dir,'artifact'), saved.artifact);
+    return saved;
   }
   async restore() {
     if (this.busy) return this.status();
@@ -117,7 +137,30 @@ class SelfUpdater {
     catch { if (!this.busy && this.state === previous && this.state.phase === 'ready') this.state = { phase:'idle' }; }
     return this.status();
   }
-  async start() {
+  // Only a download staged by this installation can trigger an unattended
+  // relaunch. The next check can refresh a legacy or damaged download.
+  async installOnLaunch(relaunch) {
+    if (!this.automatic()) return false;
+    const matches = m => m.downloadedFor?.target === this.target && m.downloadedFor.version === this.current;
+    let saved;
+    try { saved = await this.metadata(); } catch { return false; }
+    if (!matches(saved.manifest)) return false;
+    const result = await this.install(m => matches(m) ? () => {} : null, relaunch);
+    return result.phase === 'installed';
+  }
+  async checkAutomatically() {
+    if (!this.automatic() || this.busy || ['ready','installed'].includes(this.state.phase)) return;
+    const previous = this.state;
+    try {
+      const release = await this.check(this.current, { fresh:true });
+      if (this.busy || this.state !== previous) return;
+      if (release.available) await this.start(release);
+      else this.state = { phase:'idle' };
+    } catch (error) {
+      if (this.state === previous) this.state = { phase:'error', message:error.message };
+    }
+  }
+  async start(release) {
     if (this.busy) throw Error('An update operation is already running.');
     if (!this.support().supported) throw Error(this.support().reason);
     this.busy = true; this.abort = new AbortController();
@@ -128,7 +171,7 @@ class SelfUpdater {
     try {
       fs.mkdirSync(this.dir, { recursive:true, mode:0o700 });
       for (const name of ['partial','manifest.json','manifest.tmp','artifact']) fs.rmSync(path.join(this.dir,name), { force:true });
-      const r = await this.check(this.current, { fresh: true });
+      const r = release || await this.check(this.current, { fresh: true });
       if (!r.available) throw Error('No newer stable release is available.');
       const raw = await this.fetch(U.assetURL(r.latest,'release-manifest.json'), { limit:65536, signal });
       const m = JSON.parse(raw.text);
@@ -138,7 +181,8 @@ class SelfUpdater {
       if (actual.size !== a.size || actual.sha256 !== a.sha256) throw Error('Update checksum or size failed. Download again.');
       signal.throwIfAborted();
       fs.renameSync(partial, path.join(this.dir,'artifact'));
-      fs.writeFileSync(path.join(this.dir,'manifest.tmp'), JSON.stringify(m), { mode:0o600 });
+      const downloadedFor = { target:this.target, version:this.current };
+      fs.writeFileSync(path.join(this.dir,'manifest.tmp'), JSON.stringify({ ...m, downloadedFor }), { mode:0o600 });
       fs.renameSync(path.join(this.dir,'manifest.tmp'), path.join(this.dir,'manifest.json'));
       this.state = { phase:'ready', version:m.version };
       return this.status();
@@ -164,4 +208,4 @@ class SelfUpdater {
     } finally { unlock?.(); this.busy = false; }
   }
 }
-module.exports = { allowedURL, response, download, verify, appImageTarget, replaceAppImage, SelfUpdater };
+module.exports = { allowedURL, response, download, verify, appImageTarget, replaceAppImage, relaunchAppImage, SelfUpdater };

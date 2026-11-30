@@ -30,6 +30,24 @@ function plan({ executable, entry, dataDir, platform = process.platform, home = 
 
 function enabled(options) { return fs.existsSync(plan(options).file); }
 
+// A machine may have several profiles. Only retarget an entry generated for
+// this profile whose sole change is the immutable runtime directory.
+function refreshEnabled(options, readShortcut) {
+  const p = plan(options);
+  if (!fs.existsSync(p.file)) return;
+  let before, after;
+  if (p.shortcut) {
+    const link = readShortcut(p.file);
+    if (link.target.toLowerCase() !== p.shell.toLowerCase()) return;
+    const decode = args => Buffer.from(args.split(' ').pop(), 'base64').toString('utf16le');
+    before = decode(link.args); after = decode(p.args);
+  } else {
+    before = fs.readFileSync(p.file, 'utf8'); after = p.content;
+  }
+  const normalize = value => value.replace(/(host-runtimes[\\/])[a-f0-9]{24}([\\/](?:app|Tote\.app)[\\/])/g, '$1*$2');
+  if (before !== after && normalize(before) === normalize(after)) setEnabled(true, options);
+}
+
 function setEnabled(on, options) {
   const p = plan(options);
   if (on) {
@@ -45,4 +63,4 @@ function setEnabled(on, options) {
   } else fs.rmSync(p.file, { force: true });
   return enabled(options);
 }
-module.exports = { plan, enabled, setEnabled };
+module.exports = { plan, enabled, setEnabled, refreshEnabled };

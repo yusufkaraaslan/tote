@@ -47,7 +47,7 @@ The separate main push run exposed a Windows test cleanup race after successful 
 
 A successful signed workflow on a matching main-history tag creates a draft only. Review the signed artifact checksums and physical record before explicitly publishing. The updater must consume only a published stable release; unsigned/debug previews remain outside that channel.
 
-In-app download, verification and installation are implemented for Linux AppImage and Android. Package-managed Linux installs retain package-manager guidance. Installation protects unsaved work and preserves the running host; host replacement remains a separate explicit action after agents finish. See [update operation and recovery](self-updates.md).
+In-app download, verification and installation are implemented for Linux AppImage and Android. Package-managed Linux installs retain package-manager guidance. The Linux AppImage applies a staged update on its next launch. The local host adopts the new runtime automatically after its agents finish. See [update operation and recovery](self-updates.md).
 
 ## Owner verification on 2026-11-17
 

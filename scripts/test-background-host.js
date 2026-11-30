@@ -283,8 +283,8 @@ test('queued host handoff waits for the last PTY and finishes with its viewer cl
 test('sign-in updates follow the installed runtime while respecting disabled and other-profile entries', () => {
   const dir = fixture();
   const options = id => {
-    const tree = path.join(dir, 'host-runtimes', id.repeat(24), 'app');
-    return {executable:path.join(tree,'tote'),entry:path.join(tree,'src/host/daemon.js'),
+    const tree = path.posix.join('/tote/profile', 'host-runtimes', id.repeat(24), 'app');
+    return {executable:path.posix.join(tree,'tote'),entry:path.posix.join(tree,'src/host/daemon.js'),
       dataDir:dir, platform:'linux',configHome:dir};
   };
   const { refreshEnabled } = require('../src/main/hostStartup');

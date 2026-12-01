@@ -51,12 +51,12 @@ Current source builds require Android 13+ (API 33). This is a debug build for te
 - Updated hosts send terminal dimensions with replay and live output. Android applies them in parser order and follows desktop size changes without sending a resize back. Colors and styles are preserved in the wrapped reading view. Older hosts retain polling-based dimension updates; update the host and desktop viewers for synchronized sizing.
 - Esc, Tab, arrows, Enter and Ctrl+C; multiline composer; separate Send.
 - New terminals use host CLI profiles. Desktop Tote 0.5.7+ discovers them within a few seconds and places the same session in the workspace’s active desktop group, preserving its size and output. They remain under **Other terminals** while no updated desktop viewer is open. Mobile follows the session when it is placed and never writes `views.json`. Compatible older background hosts can keep running.
-- Read-only file tree, text/source and image previews. Workspace paths are resolved by the host's existing safe file API. HTML is shown as source; host content never executes in the Android WebView.
+- Browse Files for text/source and image previews. Upload files at the root or expand a folder and tap **Upload here**. Tap **Download** beside any file and choose a destination in the Android system picker. Transfers require a 0.5.15 or newer host and support up to 2 GiB per file. A name collision leaves the existing file intact. Workspace paths are resolved by the host's existing safe file API. HTML is shown as source; host content never executes in the Android WebView.
 - Native Android `SpeechRecognizer`: runtime microphone permission, recording popup, Stop, Cancel, service errors, and editable transcription. Uses the phone's current language and configured recognition service, which may require a network connection. A service can finish automatically on silence; this inserts its final transcript without submitting. No audio files are retained by Tote.
 
 Select a web pane in the drawer, or use **⋮ → Open web** to choose a provider from the connected computer. DSH opens a phone-sized browser view on the computer, with its own scrolling and drafts. Other providers show the computer’s live page. Tap to click, swipe to scroll, and use the text field and Enter button for keyboard input. Web sharing needs an updated computer host and an open Tote desktop window. The separate address field opens an Android browser tab with the phone’s own login.
 
-Not yet included: shared desktop web sessions, PDF/binary previews, file editing/upload/download, desktop app launch, creating/rearranging groups, agent-status notifications, or background audio recording.
+Not yet included: shared desktop web sessions, PDF/binary previews, in-place file editing, desktop app launch, creating/rearranging groups, agent-status notifications, or background audio recording.
 
 ## Updates
 

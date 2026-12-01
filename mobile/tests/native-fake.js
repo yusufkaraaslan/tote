@@ -59,6 +59,13 @@ export function socketFactory(url){
         if (state.holdKill) state.completeKill = finish; else finish();
         return;
       }
+      case 'workspace:transfer': {
+        const req=m.a[0];
+        if (req.op==='download' || req.op==='upload') r={token:'fixture',size:req.size ?? 2};
+        else if (req.op==='read') r='/wA=';
+        else r=true;
+        break;
+      }
       case 'workspace:tree':r=[{type:'file',name:'notes.md',path:'notes.md'}];break;
       case 'workspace:readDoc':r={kind:'text',text:'# Notes\n<script>untrusted</script>'};break;
       case 'config:getCliProfiles':r=[{id:'shell',name:'Shell'}];break;
@@ -85,3 +92,5 @@ export const Updater={
 };
 
 export const Browser={open:async({url})=>{state.openedWeb=url;if(state.webFail)throw Error('Browser unavailable');}};
+
+export const Files = { save: async req => { (state.fileSave ||= []).push(req); return req.op === 'open' ? {id:'sink'} : {saved:true}; } };

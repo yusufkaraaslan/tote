@@ -27,6 +27,7 @@ const { dshGuest, closeDshViews } = require('./dshViews');
 let hostLaunch;
 let selfUpdater;
 let installingUpdate = false;
+const downloadFiles = new (require('./saveTransfer').DownloadFiles)();
 const CH = require('../host/channels');
 const Diagnostics = require('../shared/diagnostics');
 const Updates = require('../shared/updates');
@@ -353,6 +354,7 @@ async function createWindow(workspaceId) {
       for (const d of w.devices.values()) { clearTimeout(d.retry); d.gone = true; if (d.client) d.client.close(); }
     }
     for (const [id, owner] of wizardOwners) if (owner === wcId) { ptys.kill(id); wizardOwners.delete(id); }
+    downloadFiles.close(wcId);
     host.removeViewer(vid);
     if (!host.viewers.size) closeDshViews();
     if (lastFocused === vid) lastFocused = null;
@@ -457,7 +459,7 @@ function route(e, name, args) {
   // Layout requests and session discovery outlive the selected device.
   // Bind them to the captured device, restricted to this window's connections.
   const targetedTerminal = name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
-  if (name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
+  if (name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
     const key = args.pop();
     if (typeof key !== 'string') return Promise.reject(new Error('Request needs a device'));
     d = key ? viewing.get(e.sender.id)?.devices.get(key) : null;
@@ -569,6 +571,13 @@ ipcMain.handle('workspaces:promote', async (e, id) => {
 
 const localCall = (e, method, ...args) => host.call(method, viewerIdOf(e.sender), args);
 const viewerContext = e => localCall(e, 'local:space');
+ipcMain.handle('files:save', (e, request) => {
+  if (!host?.viewers.has(viewerIdOf(e.sender))) throw Error('Not a Tote viewer');
+  return downloadFiles.call(e.sender.id, request, async name => {
+    const result = await dialog.showSaveDialog(winOf(e), {title:'Download to this computer',defaultPath:path.join(app.getPath('downloads'),name)});
+    return result.canceled ? null : result.filePath;
+  });
+});
 ipcMain.handle('workspace:openPath', async (e, rel) => {
   localOnly(e, 'Opening with this machine’s apps');
   return shell.openPath(await localCall(e, 'local:resolve', rel));

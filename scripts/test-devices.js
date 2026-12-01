@@ -618,6 +618,93 @@ describe('the wire', () => {
 /* ----- phase 4: transfers, login pages, typed paths, keep-awake ----- */
 
 describe('transfers', () => {
+  test('binary transfers round-trip over the device socket and stay in the chosen folder', async () => {
+    const w = await wire();
+    const { chunkBytes } = require('../src/shared/fileTransfer');
+    const data = require('node:crypto').randomBytes(chunkBytes + 127);
+    const call = req => w.client.call('workspace:transfer', [req]);
+    try {
+      await w.client.connect();
+      const rel = "Media/a clip's audio.bin", folder = path.join(w.h.tmp,'one','Media');
+      fs.mkdirSync(folder);
+      const upload = await call({op:'upload',wsId:'a',path:rel,size:data.length});
+      await call({op:'write',token:upload.token,offset:0,b64:data.subarray(0,chunkBytes).toString('base64')});
+      assert(!fs.existsSync(path.join(folder,path.basename(rel))));
+      await w.client.call('workspaces:setActive',['b']);
+      await call({op:'write',token:upload.token,offset:chunkBytes,b64:data.subarray(chunkBytes).toString('base64')});
+      await call({op:'finish',token:upload.token,offset:data.length});
+      assert.deepEqual(fs.readdirSync(folder),[path.basename(rel)]);
+      await assert.rejects(call({op:'download',wsId:'a',path:rel}),/workspace changed/);
+      await w.client.call('workspaces:setActive',['a']);
+      await assert.rejects(call({op:'upload',wsId:'a',path:rel,size:0}),/already exists/);
+      const {token,size} = await call({op:'download',wsId:'a',path:rel});
+      const {DownloadFiles} = require('../src/main/saveTransfer');
+      const sink = new DownloadFiles(), target = path.join(w.h.tmp,'saved.bin');
+      const {id} = await sink.call('desktop',{op:'open',name:'saved.bin',size},async () => target);
+      for (let offset = 0; offset < size; offset += chunkBytes) {
+        const b64 = await call({op:'read',token,offset});
+        await sink.call('desktop',{op:'write',id,offset,b64});
+      }
+      await call({op:'finish',token,offset:size});
+      await sink.call('desktop',{op:'finish',id});
+      assert.deepEqual(fs.readFileSync(target),data);
+    } finally { await w.done(); }
+  });
+
+  test('incomplete transfers, changed files and competing destinations fail cleanly', async () => {
+    const h = hostHarness(), root = path.join(h.tmp,'one');
+    for (const id of ['v','other']) h.host.addViewer({id,send(){}});
+    const call = (req,id='v') => h.host.call('workspace:transfer',id,[req]);
+    const upload = {op:'upload',wsId:'a',path:'empty.bin',size:0};
+    try {
+      await assert.rejects(call({...upload,path:'../outside'}),/Invalid workspace path/);
+      await assert.rejects(call({...upload,size:2**31+1}),/2 GiB/);
+      const {token} = await call(upload);
+      await assert.rejects(call({op:'abort',token},'other'),/expired/);
+      const other = await call(upload,'other');
+      await call({op:'finish',token,offset:0});
+      await assert.rejects(call({op:'finish',token:other.token,offset:0},'other'),/EEXIST/);
+      assert.equal(fs.statSync(path.join(root,'empty.bin')).size,0);
+      const partial = await call({...upload,path:'interrupted',size:5});
+      await assert.rejects(call({op:'write',token:partial.token,offset:0,b64:'AA=='}),/chunk/);
+      const cancel = await call({...upload,path:'canceled'});
+      await call({op:'abort',token:cancel.token});
+      const read = await call({op:'download',wsId:'a',path:'only-in-one.txt'});
+      fs.appendFileSync(path.join(root,'only-in-one.txt'),'changed');
+      await assert.rejects(call({op:'read',token:read.token,offset:0}),/changed/);
+      await call({...upload,path:'abandoned'});
+      h.host.removeViewer('v');
+      assert.deepEqual(fs.readdirSync(root).sort(),['empty.bin','inbox','only-in-one.txt']);
+    } finally { h.cleanup(); }
+  });
+
+  test('SSH workspace transfers use bounded reads and exclusive publication', async () => {
+    if (process.platform === 'win32') return;
+    const h = hostHarness(), S = require('../src/main/sshfix');
+    const root = path.join(h.tmp,'one');
+    const conn = {root, run:async (command, options) => execFileSync('sh',['-c',command],{
+      input:options.input,stdio:['pipe','pipe','pipe'],maxBuffer:1024*1024})};
+    const realScoped = h.wm.scoped.bind(h.wm);
+    h.wm.scoped = id => Object.assign(realScoped(id),{backend:()=>({conn,resolveSafe:rel=>S.remoteResolve(root,rel)})});
+    h.host.addViewer({id:'v',send(){}});
+    const call = req => h.host.call('workspace:transfer','v',[req]);
+    try {
+      const rel = "subdir/recording '1'.bin";
+      fs.mkdirSync(path.join(root,'subdir'));
+      const base = {wsId:'a',path:rel,size:2};
+      const {token} = await call({...base,op:'upload'});
+      await call({op:'write',token,offset:0,b64:'/wA='});
+      await call({op:'finish',token,offset:2});
+      assert.deepEqual(fs.readdirSync(path.join(root,'subdir')),["recording '1'.bin"]);
+      const down = await call({...base,op:'download'});
+      assert.equal(await call({op:'read',token:down.token,offset:0}),'/wA=');
+      await call({op:'finish',token:down.token,offset:2});
+      fs.symlinkSync(path.join(h.tmp,'two'), path.join(root,'linked'));
+      await assert.rejects(call({...base,op:'upload',path:'linked/test.bin'}),/escapes/);
+      await assert.rejects(call({...base,op:'upload'}),/exists/);
+    } finally { h.cleanup(); }
+  });
+
   test('readChunk walks a file in slices and says when it is done', async () => {
     const h = hostHarness();
     try {

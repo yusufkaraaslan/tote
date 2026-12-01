@@ -109,6 +109,7 @@ what is included in the downloadable version.
 
 - **Workspace inboxes:** web downloads go to the downloading window's active space,
   under `inbox/<provider>/`, including when viewing a shared device or SSH workspace.
+- **Two-way file transfers:** Use Upload in the Files pane or Upload files here on a folder. Use the download arrow beside a file to save it on this computer. Android offers the same actions in Files. The selected workspace receives the uploaded copy. Transfers support any file type up to 2 GiB per file and show progress and cancellation.
 - **File tree:** create, rename, trash, reveal, copy paths and open files externally.
   **Send to active tab** is an experimental way to attach a file to a web chat.
 - **Editable documents:** text and code open in panes with explicit Save. Markdown,

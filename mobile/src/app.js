@@ -6,7 +6,8 @@ import { attachTerminalTouch } from './terminalTouch.js';
 import { createNavigation } from './navigation.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
-import { Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
+import FileTransfer from '../../src/shared/fileTransfer.js';
+import { Files, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
@@ -163,6 +164,7 @@ function openDevice(device) {
 }
 async function connect() {
   if (!selectedDevice || paused) return;
+  const restoreFiles = pane?.id === '_files' ? wsId : null;
   stopConnection(); const epoch = connectionEpoch; const device = selectedDevice;
   let connectedAt = 0;
   banner(retry ? 'Reconnecting… Your sessions are still on the computer.' : 'Connecting…');
@@ -187,6 +189,10 @@ async function connect() {
     webProviders = Array.isArray(catalog) ? catalog : [];
     ready = true; connectedAt = Date.now(); await refresh(true);
     if (epoch !== connectionEpoch) return;
+    if (restoreFiles && wsId === restoreFiles) {
+      await showPane({id:'_files',kind:'files',title:'Files'});
+      if (epoch !== connectionEpoch) return;
+    }
     banner(''); controls(); learnComputers(c); polling = setInterval(() => refresh().catch(e => notify(e.message)), 10000);
   } catch (e) { if (epoch === connectionEpoch) { banner(e.message); scheduleReconnect(); } }
 }
@@ -464,7 +470,7 @@ const keys = { esc:'\x1b', tab:'\t', up:'\x1b[A', down:'\x1b[B', left:'\x1b[D', 
 document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => writeInput(keys[b.dataset.key]).catch(e => notify(e.message)));
 $('toggle-keys').onclick = () => { $('keys').hidden = !$('keys').hidden; $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden)); };
 $('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').hidden; $('more').setAttribute('aria-expanded',String(!$('workspace-tools').hidden)); };
-$('refresh').onclick = () => refresh().catch(e => notify(e.message));
+$('refresh').onclick = () => (pane?.id === '_files' ? showFiles() : refresh()).catch(e => notify(e.message));
 $('fit').onclick = async () => {
   if (!term || !attached || inputBlocked() || !confirm('Resize the shared terminal to this phone? Other viewers will see the new size too.')) return;
   $('workspace-tools').hidden = true; $('more').setAttribute('aria-expanded','false');
@@ -473,27 +479,73 @@ $('fit').onclick = async () => {
   const stream = termStream;
   try { await client.call('pty:resize', [{ id: attached, cols, rows }]); if (stream === termStream && !hostSizeSync) stream?.write({data:'',cols,rows}); } catch (e) { notify(e.message); }
 };
+const fileTransfers = FileTransfer.actions({
+  scope() {
+    const device = selectedDevice, space = wsId;
+    return {wsId:space, device, label:[device.name, spaces.find(w => w.id === space)?.name].filter(Boolean).join(' / '),
+      async connect() {
+        // The Android document picker can background Tote. Wait for that same
+        // workspace to reconnect before starting. An in-flight job keeps its original socket.
+        const until = Date.now() + 20000;
+        while ((!ready || busy) && selectedDevice === device && wsId === space && Date.now() < until) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        if (selectedDevice !== device || wsId !== space || !ready || busy) throw Error('Reconnect to the selected workspace and try again.');
+        const connection = client;
+        return request => connection.call('workspace:transfer', [request]);
+      }};
+  },
+  save: req => Files.save(req), notify,
+  refresh: target => {
+    if (selectedDevice === target.device && wsId === target.wsId && !$('file-view').hidden && $('file-back').hidden)
+      showFiles().catch(e => notify(e.message));
+  },
+  status(message, cancellable) {
+    $('file-progress').hidden = !message;
+    $('file-progress').querySelector('span').textContent = message;
+    $('cancel-transfer').hidden = !cancellable;
+  },
+});
+$('upload-root').onclick = () => fileTransfers.pick();
+$('cancel-transfer').onclick = fileTransfers.cancel;
+function fileAction(label, fn) {
+  const button = document.createElement('button');
+  button.textContent = label; button.onclick = fn; return button;
+}
 async function showFiles() {
   const token = paneEpoch, c = client;
   $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true;
-  $('file-content').textContent = 'Loading files…'; $('file-back').hidden = true;
+  const list = $('file-content'), key = JSON.stringify([selectedDevice.id,wsId]);
+  const expanded = new Set(list.dataset.workspace === key ? [...list.querySelectorAll('details[open]')].map(d => d.dataset.path) : []);
+  list.dataset.workspace = key;
+  $('file-content').textContent = 'Loading files…'; $('file-back').hidden = true; $('upload-root').hidden = false;
   const tree = await c.call('workspace:tree');
   if (token !== paneEpoch || c !== client) return;
   $('file-content').replaceChildren();
   function append(nodes, parent) {
     for (const node of nodes || []) {
-      if (node.type === 'dir') { const details = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = node.name; details.append(summary); append(node.children, details); parent.append(details); }
-      else { const button = document.createElement('button'); button.className = 'file'; button.textContent = node.name; button.onclick = () => readFile(node.path).catch(e => notify(e.message)); parent.append(button); }
+      if (node.type === 'dir') {
+        const details = document.createElement('details'), summary = document.createElement('summary');
+        summary.textContent = node.name; details.dataset.path = node.path; details.open = expanded.has(node.path);
+        details.append(summary, fileAction('Upload here', () => fileTransfers.pick(node.path)));
+        append(node.children, details); parent.append(details);
+      } else {
+        const button = fileAction(node.name, () => readFile(node.path).catch(e => notify(e.message)));
+        button.className = 'file';
+        const row = document.createElement('div'); row.className = 'file-actions';
+        row.append(button, fileAction('Download', () => fileTransfers.download(node.path)));
+        parent.append(row);
+      }
     }
   }
   append(tree, $('file-content')); if (!tree?.length) $('file-content').textContent = 'This space has no visible files.';
 }
 async function readFile(path) {
   const token = ++paneEpoch, c = client;
-  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true; $('file-back').hidden = false; $('file-content').textContent = 'Loading…';
-  const doc = await c.call('workspace:readDoc', [path]);
+  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true; $('file-back').hidden = false; $('upload-root').hidden = true; $('file-content').textContent = 'Loading…';
+  const doc = await c.call('workspace:readDoc', [path]).catch(error => ({error:error.message}));
   if (token !== paneEpoch || c !== client) return;
-  const title = document.createElement('h3'); title.textContent = path; $('file-content').replaceChildren(title);
+  const title = document.createElement('h3'); title.textContent = path; $('file-content').replaceChildren(title, fileAction('Download to this phone', () => fileTransfers.download(path)));
   if (doc.error) { const p = document.createElement('p'); p.textContent = doc.error; $('file-content').append(p); }
   else if (doc.kind === 'image' && /^data:image\//.test(doc.dataUrl || '')) { const img = document.createElement('img'); img.src = doc.dataUrl; img.alt = path; $('file-content').append(img); }
   else { const pre = document.createElement('pre'); pre.textContent = typeof doc.text === 'string' ? doc.text : 'Preview is not available for this file type on Android yet.'; $('file-content').append(pre); }

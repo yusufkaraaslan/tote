@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('tote', {
   remoteDisconnect: (id) => ipcRenderer.invoke('remote:disconnect', id),
 
   // files (this window's space)
+  transferFile: (request, device) => ipcRenderer.invoke('workspace:transfer', request, device),
+  saveTransfer: request => ipcRenderer.invoke('files:save', request),
   getRoot: () => ipcRenderer.invoke('workspace:getRoot'),
   tree: () => ipcRenderer.invoke('workspace:tree'),
   readFile: (rel) => ipcRenderer.invoke('workspace:read', rel),

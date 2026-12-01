@@ -1,9 +1,10 @@
 {
-  "version": "0.5.14",
-  "androidVersionCode": 26,
+  "version": "0.5.15",
+  "androidVersionCode": 27,
   "protocol": 1,
   "releasePlatforms": [
     "linux",
+    "darwin",
     "android"
   ],
   "androidMinSdkVersion": 33

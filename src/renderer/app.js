@@ -3700,12 +3700,13 @@ $('#set-update-check').onclick = async () => {
   $('#set-update-status').textContent = 'Checking GitHub…'; $('#set-update-advice').textContent = '';
   try {
     const r = await tote.checkUpdates();
-    $('#set-update-status').textContent = r.available ? `Tote ${r.latest} is available. Installed: ${r.current}.`
+    $('#set-update-status').textContent = r.missingMacBuild ? `Tote ${r.latest} has no update package for this Mac. Installed: ${r.current}.`
+      : r.available ? `Tote ${r.latest} is available. Installed: ${r.current}.`
       : `Installed: ${r.current}. Latest stable release: ${r.latest}. No newer stable release is available.`;
-    $('#set-update-advice').textContent = r.supported ? 'Install reopens the desktop viewer. Your background host and agents keep running.' : (r.reason || window.ToteUpdates.installAdvice(r.activeTerminals));
-    $('#set-update-download').hidden = !r.available || !r.supported;
+    $('#set-update-advice').textContent = r.missingMacBuild ? '' : r.supported ? 'Install reopens the desktop viewer. Your background host and agents keep running.' : (r.reason || window.ToteUpdates.installAdvice(r.activeTerminals));
+    $('#set-update-download').hidden = r.missingMacBuild || !r.available || !r.supported;
     if (tote.updateStatus) renderUpdateProgress(await tote.updateStatus());
-    $('#set-update-open').hidden = !r.available || r.supported; $('#set-update-open').disabled = r.activeTerminals > 0;
+    $('#set-update-open').hidden = r.missingMacBuild || !r.available || r.supported; $('#set-update-open').disabled = r.activeTerminals > 0;
   } catch { $('#set-update-status').textContent = 'Could not check for updates. Check your internet connection and try later.'; }
   finally { $('#set-update-check').disabled = false; }
 };

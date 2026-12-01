@@ -251,3 +251,69 @@ test('daily app checks survive restarts, catch up after sleep, and reschedule wh
   t.mock.timers.tick(50 * hour);
   assert.equal(checks, 7);
 });
+
+test('Mac uses a matching release ZIP and hands only the reverified local file to the native installer', async () => {
+  const f = fixture(), updater = f.updater;
+  const mac = manifest();
+  mac.releasePlatforms.push('darwin');
+  for (const arch of ['arm64','x64']) {
+    mac.files.push({ name:U.macArchiveName(mac.version,arch), platform:'darwin', size:payload.length, sha256 });
+  }
+  try {
+    updater.platform = 'darwin';
+    updater.target = path.join(f.root,'Applications','Tote.app');
+    assert.equal(updater.automatic(), false);
+    for (const arch of ['arm64','x64']) {
+      updater.arch = arch;
+      updater.fetch = (url, options) => {
+        const metadata = url.endsWith('release-manifest.json');
+        if (!metadata) assert.equal(url,U.assetURL(mac.version,U.macArchiveName(mac.version,arch)));
+        return download(url,{...options,get:async()=>Readable.from([metadata ? Buffer.from(JSON.stringify(mac)) : payload])});
+      };
+      await updater.start();
+      updater.state = { phase:'idle' };
+      assert.equal((await updater.restore()).phase,'ready');
+      assert.deepEqual(await updater.install(async()=>null),{canceled:true});
+      updater.installMac = async (file, artifact, assertGuard) => {
+        const native = new EventEmitter(), app = new EventEmitter();
+        native.setFeedURL = ({url}) => {
+          const feed = JSON.parse(fs.readFileSync(new URL(url),'utf8'));
+          assert.deepEqual(fs.readFileSync(new URL(feed.url)),payload);
+          assert.equal(feed.sha256,sha256);
+          assert.equal(feed.size,payload.length);
+        };
+        native.checkForUpdates = () => native.emit('update-downloaded');
+        native.quitAndInstall = () => app.emit('quit');
+        await require('../src/main/macUpdate').installMacUpdate({file,artifact,assertGuard,app,native});
+      };
+      let checks = 0;
+      const unlock = () => {};
+      unlock.assert = () => { checks++; };
+      assert.equal((await updater.install(async()=>unlock)).phase,'installed');
+      assert.equal(checks,2);
+      fs.writeFileSync(path.join(updater.dir,'artifact'),'damaged');
+      await assert.rejects(updater.install(()=>assert.fail()),/size|checksum/);
+    }
+    updater.target = null;
+    assert.equal(updater.support().supported,false);
+    assert.throws(()=>U.artifact(mac,{...policy,platform:'darwin',arch:'ia32'}));
+  } finally { f.close(); }
+});
+
+test('a native Mac signature failure allows a retry and a changed window blocks immediate relaunch', async () => {
+  const f = fixture(), native = new EventEmitter(), app = new EventEmitter();
+  try {
+    const options = {file:f.target,artifact:manifest().files[0],native,app,assertGuard:()=>{}};
+    const install = () => require('../src/main/macUpdate').installMacUpdate(options);
+    native.setFeedURL = () => {};
+    native.quitAndInstall = () => assert.fail('must keep the viewer open');
+    native.checkForUpdates = () => native.emit('error',Error('Invalid signature'));
+    await assert.rejects(install(),/Invalid signature/);
+    let checks = 0;
+    options.assertGuard = () => { if (++checks === 2) throw Error('window changed'); };
+    native.checkForUpdates = () => native.emit('update-downloaded');
+    await assert.rejects(install(),/window changed/);
+    assert.equal(native.listenerCount('error'),0);
+    assert.equal(app.listenerCount('quit'),0);
+  } finally { f.close(); }
+});

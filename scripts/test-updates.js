@@ -82,15 +82,24 @@ test('release validation rejects drift and missing signing without printing secr
   assert.throws(()=>signing.check('android',{}),/ANDROID_KEYSTORE_PATH/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+function collectFixture(assets, dir, out, platform, formats, signed) {
+ for(const arch of platform === 'darwin' ? ['arm64','x64'] : [undefined]) {
+  const suffix = arch ? 'mac-'+arch : platform;
+  const src = path.join(dir,suffix);
+  fs.mkdirSync(src);
+  for(const ext of formats) fs.writeFileSync(path.join(src,`Tote-${release.version}-${suffix}.${ext}`),'binary '+platform);
+  assets.collect(src,out,platform,signed,arch);
+ }
+}
 test('release manifest rejects tampering and requires every platform',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tote-assets-test-')),out=path.join(dir,'out');
  try {
   const A=require('./release-assets');
-  for(const [platform,extensions] of Object.entries({linux:['AppImage','deb','pacman'],darwin:['dmg'],win32:['exe'],android:['apk']})){
-   const src=path.join(dir,platform);fs.mkdirSync(src);for(const ext of extensions)fs.writeFileSync(path.join(src,`Tote-${release.version}-${platform}.${ext}`),'binary '+platform);A.collect(src,out,platform,false);
+  for(const [platform,extensions] of Object.entries({linux:['AppImage','deb','pacman'],darwin:['dmg','zip'],win32:['exe'],android:['apk']})){
+   collectFixture(A,dir,out,platform,extensions,false);
   }
   const apk=path.join(out,`Tote-${release.version}-android.apk`);fs.appendFileSync(apk,'tampered');assert.throws(()=>A.manifest(out),/Invalid/);fs.writeFileSync(apk,'binary android');
-  assert.equal(A.manifest(out).length,6);assert.match(fs.readFileSync(path.join(out,'SHA256SUMS'),'utf8'),/^[a-f0-9]{64}  Tote-/);
+  assert.equal(A.manifest(out).length,9);assert.match(fs.readFileSync(path.join(out,'SHA256SUMS'),'utf8'),/^[a-f0-9]{64}  Tote-/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('production scope builds only selected platforms while previews keep the full matrix',()=>{
@@ -99,18 +108,16 @@ test('production scope builds only selected platforms while previews keep the fu
  assert.deepEqual(platforms(candidate,true),['linux','android']);
  assert.equal(platforms(candidate,false).length,4);
  assert.deepEqual(desktopMatrix(candidate,true),{include:[{os:'ubuntu-22.04',platform:'linux'}]});
- assert.equal(desktopMatrix(candidate,false).include.length,3);
+ assert.equal(desktopMatrix(candidate,false).include.length,4);
  for(const releasePlatforms of [undefined,[],['linux','linux'],['unknown']])assert.throws(()=>productionPlatforms({...candidate,releasePlatforms}));
 });
 test('production manifests require selected artifacts and reject excluded platform files',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tote-scoped-assets-')),out=path.join(dir,'out');
  try {
   const A=require('./release-assets'),{productionPlatforms}=require('./release-targets');
-  const extensions={linux:['AppImage','deb','pacman'],darwin:['dmg'],win32:['exe'],android:['apk']};
+  const extensions={linux:['AppImage','deb','pacman'],darwin:['dmg','zip'],win32:['exe'],android:['apk']};
   for(const platform of productionPlatforms(release)){
-   const src=path.join(dir,platform);fs.mkdirSync(src);
-   for(const ext of extensions[platform])fs.writeFileSync(path.join(src,`Tote-${release.version}-${platform}.${ext}`),'binary '+platform);
-   A.collect(src,out,platform,true);
+   collectFixture(A,dir,out,platform,extensions[platform],true);
   }
   const manifest=path.join(out,'release-manifest.json');
   A.manifest(out,true);
@@ -141,4 +148,11 @@ test('production signing accepts main history and rejects unmerged or missing re
   assert.throws(()=>check('missing','main',dir),/already on main/);
   git('checkout','main');git('merge','--ff-only','feature');check('feature','main',dir);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Mac availability requires a versioned ZIP for the running architecture', async () => {
+ const data = stable('v0.6.0');
+ data.assets = [{name:'Tote-0.6.0-mac-arm64.dmg'}, {name:'Tote-0.6.0-mac-x64.zip'}, {name:'Tote-0.5.9-mac-arm64.zip'}];
+ const check = checker(async()=>data);
+ assert.deepEqual((await check('0.5.15')).macArchives,['x64']);
 });

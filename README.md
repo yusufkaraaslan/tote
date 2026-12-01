@@ -29,7 +29,8 @@ Tote organizes their windows and files while each provider keeps its own convers
 | Debian / Ubuntu x64 | [.deb package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-amd64.deb) |
 | Arch Linux x64 | [.pacman package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-x64.pacman) |
 | Android | [Android 13+ APK](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-android.apk) |
-| macOS / Windows | [Build from source](#build-from-source) |
+| macOS (Apple Silicon and Intel) | Signed disk images starting with the 0.5.15 release |
+| Windows | [Build from source](#build-from-source) |
 
 Mark the AppImage executable before opening it. On Android, allow installation from
 the app opening the APK when prompted. The APK uses Tote's production signing
@@ -505,7 +506,7 @@ See [Android diagnostics and physical-device checks](mobile/README.md#diagnostic
 
 ### Releases and update checks
 
-A writable Linux AppImage checks at startup and every six hours by default. Choose **Daily** in **Settings → About** to check once every 24 hours instead. Tote remembers the last automatic check and catches up when you reopen the app or wake the computer. It downloads and verifies the update in the background, then installs it on the next launch. To apply it sooner, use **Settings → About → Install and reopen**. The background host adopts the installed desktop version once its last terminal exits. Android users can download a verified production APK from **Updates** and confirm installation in Android. Linux package-managed installations use their package manager. See [update installation and recovery](docs/self-updates.md).
+A writable Linux AppImage checks at startup and every six hours by default. Choose **Daily** in **Settings → About** to check once every 24 hours instead. Tote remembers the last automatic check and catches up when you reopen the app or wake the computer. It downloads and verifies the update in the background, then installs it on the next launch. To apply it sooner, use **Settings → About → Install and reopen**. The background host adopts the installed desktop version once its last terminal exits. Signed Mac builds in Applications support **Settings → About → Check for updates → Download update → Install and reopen**. Android users can download a verified production APK from **Updates** and confirm installation in Android. Linux package-managed installations use their package manager. See [update installation and recovery](docs/self-updates.md).
 
 Desktop and Android share version **0.5.0**. Version checks, preview packaging, signed-release configuration, checksums, and the draft-release workflow are documented in [Releases and updates](docs/releases.md). See the [0.5.0 release notes](docs/releases/v0.5.0.md) for changes, upgrade instructions and verification limits.
 

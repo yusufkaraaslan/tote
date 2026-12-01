@@ -7,7 +7,12 @@ function productionPlatforms(release) {
 }
 function platforms(release, signed) { return signed ? productionPlatforms(release) : [...ALL]; }
 function desktopMatrix(release, signed) {
-  const runners = { linux: 'ubuntu-22.04', darwin: 'macos-15', win32: 'windows-2022' };
-  return { include: platforms(release, signed).filter(p => p !== 'android').map(platform => ({ os: runners[platform], platform })) };
+  const selected = platforms(release, signed);
+  return { include: [
+    { os: 'ubuntu-22.04', platform: 'linux' },
+    { os: 'macos-15', platform: 'darwin', arch: 'arm64' },
+    { os: 'macos-15-intel', platform: 'darwin', arch: 'x64' },
+    { os: 'windows-2022', platform: 'win32' },
+  ].filter(job => selected.includes(job.platform)) };
 }
 module.exports = { ALL, productionPlatforms, platforms, desktopMatrix };

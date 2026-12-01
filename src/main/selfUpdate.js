@@ -103,11 +103,15 @@ async function replaceAppImage(target, staged, artifact, assertGuard = () => {})
   }
 }
 class SelfUpdater {
-  constructor({ dir, current, protocol, arch = process.arch, target, check = checker(), fetch = download }) {
-    Object.assign(this, { dir, current, protocol, arch, target, check, fetch });
+  constructor({ dir, current, protocol, arch = process.arch, platform = 'linux', installMac, target, check = checker(), fetch = download }) {
+    Object.assign(this, { dir, current, protocol, arch, platform, installMac, target, check, fetch });
     this.state = { phase:'idle' }; this.busy = false;
   }
   support() {
+    if (this.platform === 'darwin') {
+      return this.target && U.macArchiveName(this.current, this.arch) ? { supported:true }
+        : { supported:false, reason:'In-app updates require the signed Mac release in an Applications folder.' };
+    }
     try { appImageTarget(this.target); return { supported:true }; }
     catch (error) { return { supported:false, reason:error.message }; }
   }
@@ -116,13 +120,13 @@ class SelfUpdater {
     return { ...this.state, ...support, automatic:this.automatic(support) };
   }
   automatic(support = this.support()) {
-    return support.supported && !path.basename(path.dirname(this.target)).startsWith('.tote-update-');
+    return this.platform === 'linux' && support.supported && !path.basename(path.dirname(this.target)).startsWith('.tote-update-');
   }
   async metadata() {
     const metadata = path.join(this.dir,'manifest.json');
     if ((await fs.promises.lstat(metadata)).size > 80 * 1024) throw Error('Invalid saved update metadata.');
     const m = JSON.parse(await fs.promises.readFile(metadata, 'utf8'));
-    const a = U.artifact(m, { current:this.current, latest:m.version, platform:'linux', arch:this.arch, protocol:this.protocol });
+    const a = U.artifact(m, { current:this.current, latest:m.version, platform:this.platform, arch:this.arch, protocol:this.protocol });
     return { manifest:m, artifact:a };
   }
   async prepared() {
@@ -175,7 +179,7 @@ class SelfUpdater {
       if (!r.available) throw Error('No newer stable release is available.');
       const raw = await this.fetch(U.assetURL(r.latest,'release-manifest.json'), { limit:65536, signal });
       const m = JSON.parse(raw.text);
-      const a = U.artifact(m, { current:this.current, latest:r.latest, platform:'linux', arch:this.arch, protocol:this.protocol });
+      const a = U.artifact(m, { current:this.current, latest:r.latest, platform:this.platform, arch:this.arch, protocol:this.protocol });
       this.state.version = m.version; this.state.total = a.size;
       const actual = await this.fetch(a.url, { file:partial, limit:a.size, signal, progress:received => { this.state.received = received; } });
       if (actual.size !== a.size || actual.sha256 !== a.sha256) throw Error('Update checksum or size failed. Download again.');
@@ -197,9 +201,15 @@ class SelfUpdater {
     this.busy = true;
     let unlock;
     try {
+      const support = this.support();
+      if (!support.supported) throw Error(support.reason);
       const { manifest, artifact } = await this.prepared();
       unlock = await guard(manifest);
       if (!unlock) return { canceled:true };
+      if (this.platform === 'darwin') {
+        await this.installMac(path.join(this.dir, 'artifact'), artifact, unlock.assert);
+        return { phase:'installed', version:manifest.version };
+      }
       const result = await replaceAppImage(this.target, path.join(this.dir,'artifact'), artifact, unlock.assert);
       this.state = { phase:'installed', version:manifest.version, backup:result.backup };
       try { await relaunch(this.target); }

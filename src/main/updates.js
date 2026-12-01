@@ -27,7 +27,10 @@ function checker(fetch = fetchLatest, now = Date.now) {
       if(!pending) pending=fetch().then(data=>{ U.latest(data,current); cached=data; checked=now(); return data; }).finally(()=>pending=null);
       await pending;
     }
-    return {...U.latest(cached,current),checkedAt:checked};
+    const release = U.latest(cached,current);
+    const macArchives = ['arm64', 'x64'].filter(arch =>
+      Array.isArray(cached.assets) && cached.assets.some(asset => asset?.name === U.macArchiveName(release.latest, arch)));
+    return { ...release, macArchives, checkedAt:checked };
   };
 }
 async function openRelease({ sessions, check, current, open }) {

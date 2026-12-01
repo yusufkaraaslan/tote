@@ -995,10 +995,12 @@ ipcMain.handle('diagnostics:export', async (e, report) => {
   return true;
 });
 
-ipcMain.handle('updates:check', async () => ({ ...await checkUpdate(app.getVersion(), { fresh: true }),
-  ...selfUpdater.status(),
-  activeTerminals: (await host.admin('local:status').catch(() => null))?.terminals ?? null,
-}));
+ipcMain.handle('updates:check', async () => {
+  const release = await checkUpdate(app.getVersion(), { fresh:true });
+  const missingMacBuild = process.platform === 'darwin' && release.available && !release.macArchives.includes(process.arch);
+  return { ...release, ...selfUpdater.status(), missingMacBuild,
+    activeTerminals: (await host.admin('local:status').catch(() => null))?.terminals ?? null };
+});
 ipcMain.handle('updates:open', () => require('./updates').openRelease({
   sessions: () => host.admin('pty:list'), check: checkUpdate, current: app.getVersion(), open: url => shell.openExternal(url),
 }));
@@ -1139,7 +1141,17 @@ if (!gotLock) {
       app.quit();
       return;
     }
-    selfUpdater = new (require('./selfUpdate').SelfUpdater)({ dir:path.join(app.getPath('userData'),'updates'), current:app.getVersion(), protocol:require('../../release.json').protocol, target:app.isPackaged && process.platform === 'linux' ? process.env.APPIMAGE : null, check:checkUpdate });
+    let updateTarget;
+    if (app.isPackaged && process.platform === 'linux') updateTarget = process.env.APPIMAGE;
+    if (app.isPackaged && process.platform === 'darwin' && require('../../package.json').toteMacUpdates && app.isInApplicationsFolder())
+      updateTarget = path.resolve(process.execPath, '../../..');
+    selfUpdater = new (require('./selfUpdate').SelfUpdater)({
+      dir:path.join(app.getPath('userData'), 'updates'), current:app.getVersion(), protocol:require('../../release.json').protocol,
+      platform:process.platform, target:updateTarget, check:checkUpdate,
+      installMac:(file, artifact, assertGuard) => require('./macUpdate').installMacUpdate({
+        file, artifact, assertGuard, app, native:require('electron').autoUpdater,
+      }),
+    });
     // No viewer, guest draft or setup command exists yet. Network checks
     // run after startup; a failed local install must still open this version.
     try {

@@ -32,12 +32,16 @@
     if (!version(release) || !/^[A-Za-z0-9_.-]+$/.test(name)) throw Error('Invalid release asset');
     return RELEASES+'/download/v'+release+'/'+name;
   }
+  function macArchiveName(release, arch) {
+    return ['arm64','x64'].includes(arch) ? `Tote-${release}-mac-${arch}.zip` : null;
+  }
   function artifact(manifest, { current, latest, platform, arch, protocol = 1 }) {
     if (!manifest || manifest.updateSchema !== 1 || manifest.signed !== true || manifest.version !== latest ||
         compare(latest,current) !== 1 || manifest.protocol !== protocol || !Array.isArray(manifest.files) ||
         manifest.files.length > 16 || !manifest.releasePlatforms?.includes(platform))
       throw Error('This release does not support a verified, compatible in-app update.');
     const name = platform === 'linux' && ['x64','arm64'].includes(arch) ? `Tote-${latest}-linux-${arch === 'x64' ? 'x86_64' : arch}.AppImage`
+      : platform === 'darwin' ? macArchiveName(latest, arch)
       : platform === 'android' ? `Tote-${latest}-android.apk` : null;
     const matches = manifest.files.filter(f => f.name === name && f.platform === platform);
     const f = matches[0], limit = platform === 'android' ? 256*1024*1024 : 1024*1024*1024;
@@ -47,6 +51,6 @@
         !Number.isSafeInteger(manifest.androidMinSdkVersion) || manifest.androidMinSdkVersion < 33)) throw Error('Invalid Android update policy.');
     return { ...f, url:assetURL(latest,name) };
   }
-  const api={RELEASES,API,version,compare,latest,peer,installAdvice,assetURL,artifact};
+  const api={RELEASES,API,version,compare,latest,peer,installAdvice,assetURL,macArchiveName,artifact};
   if(typeof module!=='undefined' && module.exports) module.exports=api; else root.ToteUpdates=api;
 })(typeof window!=='undefined'?window:globalThis);

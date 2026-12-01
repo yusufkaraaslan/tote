@@ -10,6 +10,8 @@ on:
       - 'mobile/signing/**'
       - 'scripts/*release*'
       - 'scripts/test-packaged.js'
+      - 'scripts/test-mac-update.js'
+      - 'src/main/macUpdate.js'
       - 'src/host/**'
       - 'src/main/hostInstall.js'
       - 'src/main/localHost.js'
@@ -75,7 +77,7 @@ jobs:
     environment: ${{ needs.plan.outputs.signed == 'true' && 'release-signing' || 'preview' }}
     env:
       TOTE_SIGNED_RELEASE: ${{ needs.plan.outputs.signed }}
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CSC_IDENTITY_AUTO_DISCOVERY: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -91,6 +93,9 @@ jobs:
       - run: npm ci
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - name: Check local Mac updater handoff with native Electron
+        if: runner.os == 'macOS'
+        run: npx --no-install electron scripts/test-mac-update.js
       - name: Package desktop (never publish from builder)
         env:
           CSC_LINK: ${{ needs.plan.outputs.signed == 'true' && (matrix.platform == 'darwin' && secrets.MAC_CSC_LINK || matrix.platform == 'win32' && secrets.WIN_CSC_LINK) || '' }}
@@ -104,10 +109,10 @@ jobs:
       - name: Verify production signatures
         if: needs.plan.outputs.signed == 'true'
         run: node scripts/verify-release-signing.js
-      - run: node scripts/release-assets.js collect dist/release release-artifacts ${{ matrix.platform }}
+      - run: node scripts/release-assets.js collect dist/release release-artifacts ${{ matrix.platform }} ${{ matrix.arch }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: release-${{ matrix.platform }}
+          name: release-${{ matrix.os }}
           path: release-artifacts/
           if-no-files-found: error
           retention-days: 7

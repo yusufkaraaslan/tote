@@ -95,7 +95,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools
       - name: Check local Mac updater handoff with native Electron
         if: runner.os == 'macOS'
-        run: npx --no-install electron scripts/test-mac-update.js
+        run: |
+          node -e "require('electron')"
+          # Intel's development Electron can be unsigned. Give the disposable
+          # test runner a signature so Squirrel can reach payload verification.
+          ditto node_modules/electron/dist/Electron.app "$RUNNER_TEMP/Electron.app"
+          codesign --force --deep --sign - "$RUNNER_TEMP/Electron.app"
+          "$RUNNER_TEMP/Electron.app/Contents/MacOS/Electron" scripts/test-mac-update.js
       - name: Package desktop (never publish from builder)
         env:
           CSC_LINK: ${{ needs.plan.outputs.signed == 'true' && (matrix.platform == 'darwin' && secrets.MAC_CSC_LINK || matrix.platform == 'win32' && secrets.WIN_CSC_LINK) || '' }}

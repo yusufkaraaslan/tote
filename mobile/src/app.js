@@ -2,6 +2,7 @@ import { version } from '../package.json';
 import { Terminal } from '@xterm/xterm';
 import { App } from '@capacitor/app';
 import { renderTerminalReading, TERMINAL_THEME } from './reading.js';
+import { attachTerminalTouch } from './terminalTouch.js';
 import { createNavigation } from './navigation.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
@@ -282,7 +283,17 @@ async function showPane(next) {
   if (!term) {
     term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: 13, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
     term.open($('terminal'));
+    attachTerminalTouch($('terminal-scroll'), term, () => paneEpoch,
+      () => ready && !busy && attached === pane?.ref && !inputBlocked() && !closing.has(inputKey()) && pane?.session?.alive);
     term.onData(data => { if (!TermReports.isTermReport(data)) writeInput(data).catch(e => notify(e.message)); });
+    // Legacy mouse mode emits wheel reports on the binary channel. The host
+    // takes text, so keep coordinates within the single-byte ASCII range.
+    term.onBinary(data => {
+      if (data.length === 6 && data.startsWith('\x1b[M') && [96,97].includes(data.charCodeAt(3))) {
+        const coords = String.fromCharCode(Math.min(127,data.charCodeAt(4)), Math.min(127,data.charCodeAt(5)));
+        writeInput(data.slice(0,4) + coords).catch(e => notify(e.message));
+      }
+    });
     term.attachCustomKeyEventHandler(e => { if (e.type === 'keydown' && e.key === 'Enter' && e.shiftKey) { writeInput('\n').catch(e => notify(e.message)); return false; } return true; });
   }
   // Keep one renderer alive: xterm 5.5 has pending viewport callbacks after dispose.
@@ -292,7 +303,8 @@ async function showPane(next) {
   terminalSession = pane.ref;
   clearTimeout(readingTimer); readingTimer = null; $('terminal-text').textContent = '';
   $('terminal-scroll').scrollTop = 0; $('terminal-scroll').scrollLeft = 0; lastOutputTop = 0;
-  setTerminalSize(pane.session.cols || 80, pane.session.rows || 24);
+  let gridCols = pane.session.cols || 80, gridRows = pane.session.rows || 24;
+  setTerminalSize(gridCols, gridRows);
   hostSizeSync = !!pane.session.sizeSync;
   termStream = TermStream.create(term, {
     onSize: p => {
@@ -300,12 +312,15 @@ async function showPane(next) {
       if (typeof p.controlsSize === 'boolean') hostSizeSync = true;
       if (p.controller && sizeController !== p.controller) { sizeController = p.controller; renderAccess(); }
       if (pane?.session) Object.assign(pane.session, {cols:p.cols,rows:p.rows});
-      setTerminalSize(p.cols, p.rows);
+      if (gridCols !== p.cols || gridRows !== p.rows) {
+        gridCols = p.cols; gridRows = p.rows;
+        setTerminalSize(gridCols, gridRows);
+      }
     },
     onParsed: p => {
       if (token !== paneEpoch) return;
       if (wrapped) { if (p.replay) renderReading(true); else scheduleReading(); }
-      else if (p.follow) revealOutput();
+      else if (p.replay || (p.follow && followingOutput())) revealOutput();
     },
   });
   attached = pane.ref; // replay may arrive before attach's return frame
@@ -323,20 +338,22 @@ async function showPane(next) {
 }
 function cellSize() {
   const context = document.createElement('canvas').getContext('2d');
-  context.font = '13px monospace'; return { width:context.measureText('W').width, height:16 };
+  context.font = '13px monospace';
+  const row = term?.element?.querySelector('.xterm-rows > div');
+  return {width:context.measureText('W').width, height:row?.getBoundingClientRect().height || 16};
 }
 function setTerminalSize(cols, rows) {
   if (!term) return;
   const cell = cellSize(); term.resize(cols, rows);
   $('terminal').style.width = Math.ceil(cols * cell.width + 18) + 'px';
-  $('terminal').style.height = Math.max($('stage').clientHeight - 16, rows * cell.height) + 'px';
+  $('terminal').style.height = Math.ceil(rows * cell.height) + 'px';
 }
 function showEmpty(text) { $('empty').textContent = text; $('empty').hidden = false; controls(); }
 // A desktop terminal can be much taller than the phone. Follow the active
 // output row in the outer scroller as well as xterm's own scrollback viewport.
 function followingOutput() {
-  if (wrapped) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop < 36; }
-  return term && Math.abs($('terminal-scroll').scrollTop - lastOutputTop) < 24 &&
+  if (wrapped) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }
+  return term && Math.abs($('terminal-scroll').scrollTop - lastOutputTop) <= 1 &&
     term.buffer.active.viewportY >= term.buffer.active.baseY;
 }
 function revealOutput() {
@@ -450,8 +467,11 @@ $('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').
 $('refresh').onclick = () => refresh().catch(e => notify(e.message));
 $('fit').onclick = async () => {
   if (!term || !attached || inputBlocked() || !confirm('Resize the shared terminal to this phone? Other viewers will see the new size too.')) return;
-  const cols = Math.max(20, Math.floor(($('stage').clientWidth - 34) / cellSize().width)), rows = Math.max(6, Math.floor(($('stage').clientHeight - 16) / 16));
-  try { await client.call('pty:resize', [{ id: attached, cols, rows }]); if (!hostSizeSync) termStream?.write({data:'',cols,rows}); } catch (e) { notify(e.message); }
+  $('workspace-tools').hidden = true; $('more').setAttribute('aria-expanded','false');
+  const cell = cellSize();
+  const cols = Math.max(20, Math.floor(($('stage').clientWidth - 34) / cell.width)), rows = Math.max(6, Math.floor(($('stage').clientHeight - 16) / cell.height));
+  const stream = termStream;
+  try { await client.call('pty:resize', [{ id: attached, cols, rows }]); if (stream === termStream && !hostSizeSync) stream?.write({data:'',cols,rows}); } catch (e) { notify(e.message); }
 };
 async function showFiles() {
   const token = paneEpoch, c = client;

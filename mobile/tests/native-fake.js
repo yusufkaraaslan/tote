@@ -41,6 +41,12 @@ export function socketFactory(url){
       case 'pty:list':r=sessions;break;
       case 'pty:attach':r=sessions.find(s=>s.id===m.a[0]);emit({t:'ev',e:'pty:data',p:{id:r.id,replay:true,cols:r.cols,rows:r.rows,controlsSize:false,data:'Restored '+r.title+'\r\n'+Array.from({length:r.rows-3},(_,i)=>'line '+i+'\r\n').join('')+'$ \x1b[6n\x1b[c'}});break;
       case 'pty:access':r={readOnly:m.a[0].mode==='observe',controller:m.a[0].mode==='observe'?'another-viewer':'this-viewer'};break;
+      case 'pty:resize': {
+        const {id,cols,rows}=m.a[0];
+        Object.assign(sessions.find(s=>s.id===id),{cols,rows});
+        emit({t:'ev',e:'pty:data',p:{id,cols,rows,data:'',controlsSize:true}});
+        break;
+      }
       case 'pty:write':emit({t:'ev',e:'pty:data',p:{id:m.a[0].id,data:'\r\nREPLY '+m.a[0].data}});break;
       case 'pty:kill': {
         if (state.killFail) { emit({t:'ret',id:m.id,ok:false,error:'Close failed'}); return; }

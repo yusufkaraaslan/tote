@@ -7,6 +7,13 @@ app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false,width:390,height:844,webPreferences:{nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
  const errors=[];win.webContents.on('console-message',(_e,_l,m)=>{if(/Uncaught|TypeError|ReferenceError/.test(m))errors.push(m);});
  const run=code=>win.webContents.executeJavaScript(code,true);
+ const swipe = distance => run(`(() => {
+  const target=document.querySelector('#terminal-scroll'), r=target.getBoundingClientRect();
+  for (const [type,step] of [['touchstart',0],['touchmove',1],['touchmove',2],['touchend',2]]) {
+   const touch=new Touch({identifier:1,target,clientX:r.left+r.width/2,clientY:r.top+r.height/2+step*${distance}/2});
+   target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[touch]}));
+  }
+ })()`);
  async function until(code){for(let i=0;i<100;i++){if(await run(code))return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+code);}
  const select=async(id,value)=>{
   const kind={spaces:'space',groups:'group',panes:'pane'}[id];
@@ -233,6 +240,40 @@ app.whenReady().then(async()=>{
   await until("testCalls.some(c=>c.m==='web:pane' && c.a[0].tabId==='web-tab' && c.a[0].input?.text==='remote draft')");
   await select('groups','build');
   await until("!document.querySelector('#terminal-scroll').hidden");
+  win.showInactive();
+  await run("if(document.querySelector('#workspace-tools').hidden)document.querySelector('#more').click();window.confirm=()=>true;document.querySelector('#fit').click();window.confirm=oldConfirm;void 0");
+  await until("testCalls.some(c=>c.m==='pty:resize' && terminalSize().rows===c.a[0].rows)");
+  assert(await run("document.querySelector('#workspace-tools').hidden && document.querySelector('#more').getAttribute('aria-expanded')==='false'"));
+  assert(await run("Math.abs(terminalSize().rows-Math.floor((document.querySelector('#stage').clientHeight-16)/document.querySelector('.xterm-rows > div').getBoundingClientRect().height))<=1"),'resize fits the usable terminal height');
+  await run("emitOutput('s1', Array.from({length:180},(_,i)=>'\\r\\nmessage '+i).join(''))");
+  await until("document.querySelector('#terminal-text').textContent.includes('message 179')");
+  await run("document.querySelector('#terminal-scroll').scrollTop=document.querySelector('#terminal-scroll').scrollHeight-document.querySelector('#terminal-scroll').clientHeight-20;emitOutput('s1','\\r\\nnext wrapped message')");
+  await until("document.querySelector('#terminal-text').textContent.includes('next wrapped message')");
+  assert(await run("document.querySelector('#terminal-scroll').scrollTop+document.querySelector('#terminal-scroll').clientHeight < document.querySelector('#terminal-scroll').scrollHeight-20"),'new output preserves a short scroll into wrapped history');
+  await run("document.querySelector('#reading-mode').click()");
+  await until("terminalViewport().top===terminalViewport().bottom");
+  await swipe(120);
+  await until("terminalViewport().top<terminalViewport().bottom");
+  await run("emitOutput('s1','\\r\\nnext grid message')");
+  await until("terminalText().includes('next grid message')");
+  assert(await run("terminalViewport().top<terminalViewport().bottom"),'grid stays on history during output');
+  await swipe(-180);
+  await until("terminalViewport().top===terminalViewport().bottom");
+  const historyWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
+  assert.equal(historyWrites,1,'swiping local history never sends terminal input');
+  await run("document.querySelector('#reading-mode').click();emitOutput('s1','\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[HFull screen')");
+  await until("document.querySelector('#terminal-text').textContent==='Full screen'");
+  await swipe(100);
+  await until("testCalls.some(c=>c.m==='pty:write' && c.a[0].data.startsWith('\\x1b[<64;'))");
+  await run("document.querySelector('#observe').click()");
+  await until("document.querySelector('#terminal-access').textContent.includes('Read-only')");
+  const wheelWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
+  await swipe(-100);
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),wheelWrites,'read-only swipes stay local');
+  await run("document.querySelector('#take-control').click();emitOutput('s1','\\x1b[?1006l\\x1b[H\\x1b[2JLegacy mouse')");
+  await until("!document.querySelector('#fit').disabled && document.querySelector('#terminal-text').textContent==='Legacy mouse'");
+  await swipe(-100);
+  await until("testCalls.some(c=>c.m==='pty:write' && c.a[0].data.startsWith('\\x1b[Ma'))");
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");

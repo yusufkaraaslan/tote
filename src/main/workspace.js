@@ -35,6 +35,7 @@ const IGNORE = new Set([
 // vanish from the files pane. So they only count as generated when the
 // directory holding them is a Unity project -- `Assets` + `ProjectSettings`
 // siblings, which is the same pair Unity itself looks for.
+const TRANSFER_STAGE = /^\.tote-(?:transfer|download)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const IGNORE_UNITY = new Set([
   'Library', 'Temp', 'Obj', 'obj', 'Logs', 'MemoryCaptures',
 ]);
@@ -54,7 +55,7 @@ function skipper() {
     }
     return v;
   };
-  return (dir, name) => IGNORE.has(name) || (IGNORE_UNITY.has(name) && isUnityProject(dir));
+  return (dir, name) => IGNORE.has(name) || TRANSFER_STAGE.test(name) || (IGNORE_UNITY.has(name) && isUnityProject(dir));
 }
 
 // Ceiling on how many paths the tree watcher may bind.
@@ -223,7 +224,7 @@ class WorkspaceManager {
   // call, never cached, for the same reason getRoot() is.
   backendFor(space) {
     if (!this.isRemote(space)) return null;
-    return new RemoteFs(this.conn(space), { ignore: [...IGNORE], meta: FILE_META });
+    return new RemoteFs(this.conn(space), { ignore: [...IGNORE, '.tote-transfer-????????-????-????-????-????????????', '.tote-download-????????-????-????-????-????????????'], meta: FILE_META });
   }
 
   backend() {

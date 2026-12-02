@@ -17,7 +17,7 @@ api.onPtyData = cb => ipcRenderer.on('pty:data', (_e,p) => cb(p.id,p.data,undefi
 api.onPtyExit = cb => ipcRenderer.on('pty:exit', (_e,p) => cb(p.id,p.exitCode));
 contextBridge.exposeInMainWorld('tote',api);
 `);
-const windows = new Map(), errors = [], resizes = [];
+const windows = new Map(), errors = [], resizes = [], inputs = [];
 let releaseInitialSessions, initialSessionsRequested = false;
 const initialSessions = new Promise(resolve => { releaseInitialSessions = resolve; });
 const sessions = new Sessions({launch:()=>1,write(){},resize:(_,cols,rows)=>resizes.push([cols,rows]),kill(){}},
@@ -48,6 +48,7 @@ ipcMain.handle('fixture', async (e,name,args) => {
     case 'ptyAttach': return sessions.attach(args[0],id,args[1]);
     case 'ptyAccess': return sessions.setAccess(args[0],id,args[1]);
     case 'ptyResize': return sessions.resize(args[0],args[1],args[2],id,args[3]);
+    case 'ptyWrite': inputs.push({id, data:args[1]}); return sessions.write(args[0],args[1],id);
     case 'ptyAvailable': return {ok:true};
     default: return null;
   }
@@ -103,11 +104,26 @@ app.whenReady().then(async()=>{
     await settled(); await check();const wide=sessions.get('shared').cols;
     b.setSize(650,700);await settled();await check();
     assert.equal(sessions.get('shared').cols,wide,'passive resize cannot take control');
+    // Full-screen programs can enable focus tracking again on redraw. Both
+    // xterms answer immediately, even when nobody touched the smaller viewer.
+    const beforeFocusReport = resizes.length;
+    inputs.length = 0;
+    sessions.onData('shared', '\x1b[?1004h');
+    await settled();
+    assert.equal(resizes.length, beforeFocusReport, 'idle focus reports must never shrink the shared console');
+    assert.deepEqual(inputs.filter(p => /^\x1b\[[IO]$/.test(p.data)).map(p => p.id),
+      [String(a.webContents.id)], 'the controlling viewer still reports focus to the program');
     await run(b,"document.querySelector('.pane .pane-body').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await settled();await check();assert(sessions.get('shared').cols<wide);
     const narrow=sessions.get('shared').cols;
     await run(a,'applyTiles(); focusActivePaneContent();');
     await settled();assert.equal(sessions.get('shared').cols,narrow,'background layout/focus restoration must not steal control');
+    await run(a, "state.terms.get('shared').term.input('x', true)");
+    await settled();
+    assert.equal(sessions.get('shared').cols, wide, 'typing in the wider viewer takes control');
+    await run(b, "state.terms.get('shared').term.input('y', true)");
+    await settled();
+    assert.equal(sessions.get('shared').cols, narrow, 'typing in the narrower viewer takes control');
     const viewportChecks = await run(a, `(async()=>{
       const style=document.createElement('style');style.textContent='.pane-body::-webkit-scrollbar{width:14px;height:14px}';document.head.append(style);
       const c=createTermPane('Geometry fixture',{sid:'geometry',place:false});

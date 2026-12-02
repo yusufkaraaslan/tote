@@ -1043,6 +1043,13 @@ function renderNodes(nodes, prefix) {
       };
     } else {
       row.onclick = (e) => openFile(n, e);
+      const download = document.createElement('button');
+      download.className = 'tree-download';
+      download.textContent = '↓';
+      download.title = 'Download to this computer';
+      download.setAttribute('aria-label', 'Download ' + n.name);
+      download.onclick = e => { e.stopPropagation(); fileTransfers.download(n.path); };
+      row.appendChild(download);
     }
     row.oncontextmenu = (e) => {
       e.preventDefault();
@@ -1082,6 +1089,23 @@ const REVEAL_LABEL = navigator.platform.startsWith('Mac') ? 'Reveal in Finder'
   : navigator.platform.startsWith('Win') ? 'Show in Explorer'
   : 'Show in file manager';
 
+const fileTransfers = window.FileTransfer.actions({
+  scope() {
+    const device = state.deviceKey || '', wsId = state.workspaces.active;
+    const label = [state.device?.name, activeWorkspace()?.name].filter(Boolean).join(' / ');
+    return { wsId, device, label, connect: async () => req => tote.transferFile(req, device) };
+  },
+  save: req => tote.saveTransfer(req),
+  notify: message => toast(message),
+  refresh: target => { if ((state.deviceKey || '') === target.device && state.workspaces.active === target.wsId) refreshTree(); },
+  status(message, cancellable) {
+    const bar = $('#transfer-bar'); bar.hidden = !message;
+    bar.querySelector('span').textContent = message;
+    bar.querySelector('button').hidden = !cancellable;
+  },
+});
+$('#btn-upload').onclick = () => fileTransfers.pick();
+$('#transfer-bar button').onclick = fileTransfers.cancel;
 function showContextMenu(x, y, node) {
   const menu = $('#context-menu');
   menu.innerHTML = '';
@@ -1093,6 +1117,7 @@ function showContextMenu(x, y, node) {
 
   if (node.type === 'file') {
     menu.appendChild(ctxItem('Open', () => openFile(node)));
+    menu.appendChild(ctxItem('Download to this computer…', () => fileTransfers.download(node.path)));
     if (node.kind !== 'binary') {
       menu.appendChild(ctxItem('Open in new pane', () => openDoc(node.path, { newPane: true })));
     }
@@ -1103,6 +1128,7 @@ function showContextMenu(x, y, node) {
     menu.appendChild(ctxItem('Send to active tab (experimental)', () => sendToTab(node.path)));
     menu.appendChild(ctxItem('Copy path', () => tote.writeClipboardText(node.path)));
   } else {
+    menu.appendChild(ctxItem('Upload files here…', () => fileTransfers.pick(node.path)));
     menu.appendChild(ctxItem('New file here', () => newFile(node.path)));
     menu.appendChild(ctxItem('New folder here', () => newFolder(node.path)));
     if (local) {
@@ -1171,7 +1197,11 @@ function isDirty(id) {
 // A file the pane cannot show goes to the system app, as it always has.
 async function openFile(node, e) {
   if (!node || node.type !== 'file') return;
-  if (node.kind === 'binary') { tote.openPath(node.path); return; }
+  if (node.kind === 'binary') {
+    if (state.deviceKey) await fileTransfers.download(node.path);
+    else await tote.openPath(node.path).catch(e => toast(e.message, 'error'));
+    return;
+  }
   // highlighted in the tree until another file opens (per space: paths repeat)
   state.treeSel = { ws: state.workspaces.active, path: node.path };
   renderTree();
@@ -2431,9 +2461,13 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
       tote.ptyWrite(sid, d);
     }
   };
-  // Keystrokes only: this xterm's answers to the program's queries are dropped,
-  // because the host's mirror answers them once for every window (termreports.js).
-  term.onData((d) => { if (!window.TermReports.isTermReport(d)) send(d); });
+  term.onData((d) => {
+    if (window.TermReports.isTermReport(d)) return; // The host mirror answers once.
+    // xterm also reports focus when an app enables focus tracking during a
+    // redraw or replay. Only the current controller speaks for shared focus.
+    if ((d === '\x1b[I' || d === '\x1b[O') && !entry.controlsSize) return;
+    send(d);
+  });
 
   // Keys Tote steals from the agent. A TUI owns every bare key, so both of these
   // ride on Shift, which Claude Code and Codex leave alone:

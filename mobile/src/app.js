@@ -6,7 +6,8 @@ import { attachTerminalTouch } from './terminalTouch.js';
 import { createNavigation } from './navigation.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
-import { Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
+import FileTransfer from '../../src/shared/fileTransfer.js';
+import { Files, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
@@ -36,6 +37,9 @@ let spaceEpoch = 0;
 let connectionEpoch = 0, paneEpoch = 0, refreshEpoch = 0, reconnectTimer, retry = 0, paused = false, busy = false, attached = null;
 let lastOutputTop = 0, readingTimer;
 let wrapped = load('tote.wrapText', true);
+let alternateScreen = false, fitGrid = load('tote.fitGrid', true);
+const reading = () => wrapped && !alternateScreen;
+const terminalFont = 13;
 let hostSizeSync = false;
 let term = null, termStream = null, terminalSession = null, ready = false, polling, refreshTimer, messageTimer;
 let discoveryInitialized = false, scanning = false, pendingProbes = 0, activeScan = null, discoveryTimer;
@@ -163,6 +167,7 @@ function openDevice(device) {
 }
 async function connect() {
   if (!selectedDevice || paused) return;
+  const restoreFiles = pane?.id === '_files' ? wsId : null;
   stopConnection(); const epoch = connectionEpoch; const device = selectedDevice;
   let connectedAt = 0;
   banner(retry ? 'Reconnecting… Your sessions are still on the computer.' : 'Connecting…');
@@ -187,6 +192,10 @@ async function connect() {
     webProviders = Array.isArray(catalog) ? catalog : [];
     ready = true; connectedAt = Date.now(); await refresh(true);
     if (epoch !== connectionEpoch) return;
+    if (restoreFiles && wsId === restoreFiles) {
+      await showPane({id:'_files',kind:'files',title:'Files'});
+      if (epoch !== connectionEpoch) return;
+    }
     banner(''); controls(); learnComputers(c); polling = setInterval(() => refresh().catch(e => notify(e.message)), 10000);
   } catch (e) { if (epoch === connectionEpoch) { banner(e.message); scheduleReconnect(); } }
 }
@@ -281,7 +290,7 @@ async function showPane(next) {
   if (pane.kind !== 'term') { showEmpty('This pane is not supported on Android.'); return; }
   $('terminal-scroll').hidden = false;
   if (!term) {
-    term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: 13, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
+    term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: terminalFont, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
     term.open($('terminal'));
     attachTerminalTouch($('terminal-scroll'), term, () => paneEpoch,
       () => ready && !busy && attached === pane?.ref && !inputBlocked() && !closing.has(inputKey()) && pane?.session?.alive);
@@ -319,7 +328,8 @@ async function showPane(next) {
     },
     onParsed: p => {
       if (token !== paneEpoch) return;
-      if (wrapped) { if (p.replay) renderReading(true); else scheduleReading(); }
+      if (alternateScreen !== (term.buffer.active.type === 'alternate')) applyReadingMode();
+      else if (reading()) { if (p.replay) renderReading(true); else scheduleReading(); }
       else if (p.replay || (p.follow && followingOutput())) revealOutput();
     },
   });
@@ -336,29 +346,43 @@ async function showPane(next) {
   }
   catch (e) { if (token === paneEpoch) { attached = null; controls(); } throw e; }
 }
-function cellSize() {
+function cellSize(fontSize = terminalFont) {
   const context = document.createElement('canvas').getContext('2d');
-  context.font = '13px monospace';
+  context.font = fontSize + 'px monospace';
+  const metrics = context.measureText('W');
   const row = term?.element?.querySelector('.xterm-rows > div');
-  return {width:context.measureText('W').width, height:row?.getBoundingClientRect().height || 16};
+  const height = term?.options.fontSize === fontSize && row?.getBoundingClientRect().height;
+  return {width:metrics.width, height:height || Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) || 16};
+}
+function layoutTerminal() {
+  if (!term) return;
+  const available = $('terminal-scroll').clientWidth - 34; // padding and xterm scrollbar
+  const base = cellSize();
+  const fontSize = alternateScreen && fitGrid && available > 0
+    ? Math.max(1, Math.min(terminalFont, Math.floor(terminalFont * available / (term.cols * base.width))))
+    : terminalFont;
+  if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
+  const cell = fontSize === terminalFont ? base : cellSize(fontSize);
+  $('terminal').style.width = Math.ceil(term.cols * cell.width + 18) + 'px';
+  $('terminal').style.height = alternateScreen ? 'auto' : Math.ceil(term.rows * cell.height) + 'px';
 }
 function setTerminalSize(cols, rows) {
-  if (!term) return;
-  const cell = cellSize(); term.resize(cols, rows);
-  $('terminal').style.width = Math.ceil(cols * cell.width + 18) + 'px';
-  $('terminal').style.height = Math.ceil(rows * cell.height) + 'px';
+  term.resize(cols, rows);
+  layoutTerminal();
 }
 function showEmpty(text) { $('empty').textContent = text; $('empty').hidden = false; controls(); }
 // A desktop terminal can be much taller than the phone. Follow the active
 // output row in the outer scroller as well as xterm's own scrollback viewport.
 function followingOutput() {
-  if (wrapped) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }
+  if (alternateScreen) return false; // A full-screen app owns the grid. Keep the reader’s pan position.
+  if (reading()) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }
   return term && Math.abs($('terminal-scroll').scrollTop - lastOutputTop) <= 1 &&
     term.buffer.active.viewportY >= term.buffer.active.baseY;
 }
 function revealOutput() {
   if (!term || $('terminal-scroll').hidden) return;
-  if (wrapped) { $('terminal-scroll').scrollTop = $('terminal-scroll').scrollHeight; return; }
+  if (alternateScreen) return;
+  if (reading()) { $('terminal-scroll').scrollTop = $('terminal-scroll').scrollHeight; return; }
   term.scrollToBottom();
   const screen = $('terminal').querySelector('.xterm-screen');
   const rowHeight = screen?.getBoundingClientRect().height / term.rows || cellSize().height;
@@ -367,25 +391,42 @@ function revealOutput() {
   lastOutputTop = scroller.scrollTop;
 }
 function renderReading(forceFollow = false) {
-  if (!term || !wrapped) return;
+  if (!term || !reading()) return;
   const follow = forceFollow || followingOutput();
   renderTerminalReading($('terminal-text'), term.buffer.active, {theme:term.options.theme,brightBold:term.options.drawBoldTextInBrightColors});
   if (follow) revealOutput();
 }
 function scheduleReading() {
-  if (!wrapped || readingTimer) return;
+  if (!reading() || readingTimer) return;
   const token = paneEpoch;
   readingTimer = setTimeout(() => { readingTimer = null; if (token === paneEpoch) renderReading(); }, 60);
 }
 function applyReadingMode() {
-  $('terminal-scroll').classList.toggle('reading', wrapped);
-  $('terminal-text').hidden = !wrapped;
-  $('reading-mode').setAttribute('aria-pressed', String(wrapped));
-  renderReading(true); if (!wrapped) { term?.refresh(0, term.rows - 1); revealOutput(); }
+  alternateScreen = term?.buffer.active.type === 'alternate';
+  const scroller = $('terminal-scroll');
+  scroller.classList.toggle('reading', reading());
+  $('terminal-text').hidden = !reading();
+  const button = $('reading-mode');
+  button.textContent = alternateScreen ? 'Fit grid to width' : 'Wrap text';
+  button.setAttribute('aria-pressed', String(alternateScreen ? fitGrid : wrapped));
+  layoutTerminal();
+  if (reading()) renderReading(true);
+  else if (term) {
+    term.refresh(0, term.rows - 1);
+    if (alternateScreen) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
+    else revealOutput();
+  }
 }
-$('reading-mode').onclick = () => { wrapped = !wrapped; save('tote.wrapText', wrapped); applyReadingMode(); };
+$('reading-mode').onclick = () => {
+  if (alternateScreen) { fitGrid = !fitGrid; save('tote.fitGrid', fitGrid); }
+  else { wrapped = !wrapped; save('tote.wrapText', wrapped); }
+  applyReadingMode();
+};
 applyReadingMode();
-new ResizeObserver(() => { if (followingOutput()) revealOutput(); }).observe($('stage'));
+new ResizeObserver(() => {
+  if (alternateScreen) layoutTerminal();
+  else if (followingOutput()) revealOutput();
+}).observe($('stage'));
 function hostEvent(event, p) {
   if (event === 'pty:data' && p.id === attached && term) {
     return termStream?.write({ ...p, follow: p.replay || followingOutput() });
@@ -464,7 +505,7 @@ const keys = { esc:'\x1b', tab:'\t', up:'\x1b[A', down:'\x1b[B', left:'\x1b[D', 
 document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => writeInput(keys[b.dataset.key]).catch(e => notify(e.message)));
 $('toggle-keys').onclick = () => { $('keys').hidden = !$('keys').hidden; $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden)); };
 $('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').hidden; $('more').setAttribute('aria-expanded',String(!$('workspace-tools').hidden)); };
-$('refresh').onclick = () => refresh().catch(e => notify(e.message));
+$('refresh').onclick = () => (pane?.id === '_files' ? showFiles() : refresh()).catch(e => notify(e.message));
 $('fit').onclick = async () => {
   if (!term || !attached || inputBlocked() || !confirm('Resize the shared terminal to this phone? Other viewers will see the new size too.')) return;
   $('workspace-tools').hidden = true; $('more').setAttribute('aria-expanded','false');
@@ -473,27 +514,73 @@ $('fit').onclick = async () => {
   const stream = termStream;
   try { await client.call('pty:resize', [{ id: attached, cols, rows }]); if (stream === termStream && !hostSizeSync) stream?.write({data:'',cols,rows}); } catch (e) { notify(e.message); }
 };
+const fileTransfers = FileTransfer.actions({
+  scope() {
+    const device = selectedDevice, space = wsId;
+    return {wsId:space, device, label:[device.name, spaces.find(w => w.id === space)?.name].filter(Boolean).join(' / '),
+      async connect() {
+        // The Android document picker can background Tote. Wait for that same
+        // workspace to reconnect before starting. An in-flight job keeps its original socket.
+        const until = Date.now() + 20000;
+        while ((!ready || busy) && selectedDevice === device && wsId === space && Date.now() < until) {
+          await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        if (selectedDevice !== device || wsId !== space || !ready || busy) throw Error('Reconnect to the selected workspace and try again.');
+        const connection = client;
+        return request => connection.call('workspace:transfer', [request]);
+      }};
+  },
+  save: req => Files.save(req), notify,
+  refresh: target => {
+    if (selectedDevice === target.device && wsId === target.wsId && !$('file-view').hidden && $('file-back').hidden)
+      showFiles().catch(e => notify(e.message));
+  },
+  status(message, cancellable) {
+    $('file-progress').hidden = !message;
+    $('file-progress').querySelector('span').textContent = message;
+    $('cancel-transfer').hidden = !cancellable;
+  },
+});
+$('upload-root').onclick = () => fileTransfers.pick();
+$('cancel-transfer').onclick = fileTransfers.cancel;
+function fileAction(label, fn) {
+  const button = document.createElement('button');
+  button.textContent = label; button.onclick = fn; return button;
+}
 async function showFiles() {
   const token = paneEpoch, c = client;
   $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true;
-  $('file-content').textContent = 'Loading files…'; $('file-back').hidden = true;
+  const list = $('file-content'), key = JSON.stringify([selectedDevice.id,wsId]);
+  const expanded = new Set(list.dataset.workspace === key ? [...list.querySelectorAll('details[open]')].map(d => d.dataset.path) : []);
+  list.dataset.workspace = key;
+  $('file-content').textContent = 'Loading files…'; $('file-back').hidden = true; $('upload-root').hidden = false;
   const tree = await c.call('workspace:tree');
   if (token !== paneEpoch || c !== client) return;
   $('file-content').replaceChildren();
   function append(nodes, parent) {
     for (const node of nodes || []) {
-      if (node.type === 'dir') { const details = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = node.name; details.append(summary); append(node.children, details); parent.append(details); }
-      else { const button = document.createElement('button'); button.className = 'file'; button.textContent = node.name; button.onclick = () => readFile(node.path).catch(e => notify(e.message)); parent.append(button); }
+      if (node.type === 'dir') {
+        const details = document.createElement('details'), summary = document.createElement('summary');
+        summary.textContent = node.name; details.dataset.path = node.path; details.open = expanded.has(node.path);
+        details.append(summary, fileAction('Upload here', () => fileTransfers.pick(node.path)));
+        append(node.children, details); parent.append(details);
+      } else {
+        const button = fileAction(node.name, () => readFile(node.path).catch(e => notify(e.message)));
+        button.className = 'file';
+        const row = document.createElement('div'); row.className = 'file-actions';
+        row.append(button, fileAction('Download', () => fileTransfers.download(node.path)));
+        parent.append(row);
+      }
     }
   }
   append(tree, $('file-content')); if (!tree?.length) $('file-content').textContent = 'This space has no visible files.';
 }
 async function readFile(path) {
   const token = ++paneEpoch, c = client;
-  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true; $('file-back').hidden = false; $('file-content').textContent = 'Loading…';
-  const doc = await c.call('workspace:readDoc', [path]);
+  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true; $('file-back').hidden = false; $('upload-root').hidden = true; $('file-content').textContent = 'Loading…';
+  const doc = await c.call('workspace:readDoc', [path]).catch(error => ({error:error.message}));
   if (token !== paneEpoch || c !== client) return;
-  const title = document.createElement('h3'); title.textContent = path; $('file-content').replaceChildren(title);
+  const title = document.createElement('h3'); title.textContent = path; $('file-content').replaceChildren(title, fileAction('Download to this phone', () => fileTransfers.download(path)));
   if (doc.error) { const p = document.createElement('p'); p.textContent = doc.error; $('file-content').append(p); }
   else if (doc.kind === 'image' && /^data:image\//.test(doc.dataUrl || '')) { const img = document.createElement('img'); img.src = doc.dataUrl; img.alt = path; $('file-content').append(img); }
   else { const pre = document.createElement('pre'); pre.textContent = typeof doc.text === 'string' ? doc.text : 'Preview is not available for this file type on Android yet.'; $('file-content').append(pre); }

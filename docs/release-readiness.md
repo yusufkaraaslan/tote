@@ -1,6 +1,6 @@
 # Release readiness and the self-update sequence
 
-The background host implementation is merged in #41. The first self-update targets were Linux and Android. The 0.5.15 candidate adds macOS to the production platforms in `release.json`; previews still exercise all desktop platforms and Android. Continue in this order:
+The background host implementation is merged in #41. The first self-update targets were Linux and Android. The 0.5.15 candidate ships Linux and Android. Mac previews cover Intel and Apple Silicon while Apple signing credentials and a signed upgrade rehearsal are pending. Continue in this order:
 
 1. Release readiness (#3/#17): exact-commit preview CI, production signing setup, signed build rehearsal and physical verification below.
 2. Review the remaining dependency proposals. Keep desktop/mobile terminal libraries aligned and major Capacitor/Gradle/runtime changes separate. Repeat affected release checks after changing dependencies.
@@ -10,7 +10,7 @@ The source now implements guarded in-app updates for Linux AppImage, macOS and A
 
 ## Automated evidence
 
-Run `npm run release:preflight` on the merged release candidate. It requires signing secrets only for selected production platforms, including the Apple Developer ID and notarization credentials for this candidate. The command is read-only apart from ignored local reports and checks metadata, clean source, main ancestry, exact-commit CI and signing configuration names/rules. It exits nonzero on unavailable evidence. Preview packaging must run again on the merge commit; use Actions → Release packaging → Run workflow with `signed=false`. A production rehearsal uses `signed=true` only after provisioning the release-signing environment. Both dispatch paths run Validation first.
+Run `npm run release:preflight` on the merged release candidate. It requires signing secrets only for selected production platforms. The command is read-only apart from ignored local reports and checks metadata, clean source, main ancestry, exact-commit CI and signing configuration names/rules. It exits nonzero on unavailable evidence. Preview packaging must run again on the merge commit; use Actions → Release packaging → Run workflow with `signed=false`. A production rehearsal uses `signed=true` only after provisioning the release-signing environment. Both dispatch paths run Validation first.
 
 Packaged smoke tests now remove a disposable desktop installation while its copied host runs, create a fresh viewer connection, and verify the original PID, shell state, dimensions and busy-stop guard. This runs on Linux, Windows and both Mac architectures. It exercises replacing files with the same candidate build; it does not prove a signed old-to-new installer upgrade, old configuration schema migration, OS sign-in, provider acceptance or phone behavior.
 

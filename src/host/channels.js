@@ -25,7 +25,7 @@ const HOST = new Set([
   'remote:connect', 'remote:state', 'remote:disconnect',
   'workspace:getRoot', 'workspace:tree', 'workspace:read', 'workspace:readDoc',
   'workspace:write', 'workspace:createFile', 'workspace:createFolder', 'workspace:rename',
-  'workspace:trash',
+  'workspace:trash', 'workspace:transfer',
   'config:getCliProfiles', 'config:saveCliProfiles',
   'views:get', 'views:save', 'views:snapshot', 'views:patch',
   'pty:available', 'pty:spawn', 'pty:list', 'pty:attach', 'pty:access', 'pty:detach',
@@ -49,7 +49,7 @@ const VIEWER = new Set([
   'setup:systemCheck', 'setup:fixNpmPrefix',
   'conn:claudeStatus', 'conn:bindClaude', 'conn:mcpSnippet',
   'pty:run', 'provider:ensureLocal', 'provider:registerPane',
-  'workspace:openPath', 'workspace:revealPath',
+  'files:save', 'workspace:openPath', 'workspace:revealPath',
   'app:openExternal', 'app:newWindow', 'app:version',
   // Which machine this WINDOW looks at is the viewer's business by definition.
   'devices:list', 'devices:current', 'devices:view', 'devices:open',

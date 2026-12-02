@@ -184,6 +184,30 @@ function statCommand(abs) {
   ].join('\n');
 }
 
+// Work from the physical destination directory. An intermediate symlink must
+// not turn a relative transfer path into a write outside the workspace.
+function transferCommands(root, dir, name, token, chunkBytes) {
+  const cd = `cd -P ${shq(root)} && root=$(pwd -P) && cd -P ${shq(dir)} || exit 1
+case "$(pwd -P)/" in "\${root%/}/"*) ;; *) echo 'Folder escapes workspace' >&2; exit 1;; esac
+`;
+  const file = shq('./' + name), stage = shq('./.tote-transfer-' + token);
+  const temp = shq('./.tote-transfer-' + token + '/' + name);
+  const regular = `[ ! -L ${stage} ] && [ -f ${temp} ] && [ ! -L ${temp} ]`;
+  const stat = `[ -f ${file} ] && [ ! -L ${file} ] && (stat -c '%s|%d:%i:%y:%z' ${file} 2>/dev/null || stat -f '%z|%d:%i:%m:%c' ${file})`;
+  return {
+    stat: cd + stat,
+    open: cd + `[ ! -e ${file} ] && [ ! -L ${file} ] || { echo 'File already exists' >&2; exit 1; }
+umask 077; mkdir ${stage} && : > ${temp}`,
+    append: offset => cd + `${regular} && [ "$(wc -c < ${temp})" -eq ${offset} ] && cat >> ${temp}`,
+    commit: size => cd + `${regular} && [ "$(wc -c < ${temp})" -eq ${size} ] && ln ${temp} .`,
+    close: cd + `[ ! -L ${stage} ] && rm -f ${temp} && rmdir ${stage}`,
+    read: (offset, version) => {
+      const unchanged = `[ "$( ${stat} )" = ${shq(version)} ]`;
+      return cd + `${unchanged} && dd if=${file} bs=${chunkBytes} skip=${offset / chunkBytes} count=1 2>/dev/null && ${unchanged} || { echo 'File changed during download' >&2; exit 1; }`;
+    },
+  };
+}
+
 const catCommand = (abs) => `cat -- ${shq(abs)}`;
 
 // Content arrives on stdin, so it never passes through a shell at all.
@@ -455,7 +479,7 @@ module.exports = {
   stripAnsi, shq, shqPath, remoteResolve,
   connectArgs, silentConnectArgs, probeScript, runArgs, termArgs, checkArgs, exitArgs,
   termCommand, treeCommand, fingerprintCommand, parseProbe, buildTree, parseStat,
-  statCommand, catCommand, writeCommand, createFileCommand, mkdirCommand,
+  statCommand, transferCommands, catCommand, writeCommand, createFileCommand, mkdirCommand,
   renameCommand, trashCommand, mkdirpCommand, freeName, posixDir, posixBase,
   authUrl, hostKeyPrompt, hostKeyChanged, socketDead, denied, unreachable, loggedOut,
   classify, explain, describe, noSuchUser, unknownHost, needsHuman,

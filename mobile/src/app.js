@@ -37,6 +37,9 @@ let spaceEpoch = 0;
 let connectionEpoch = 0, paneEpoch = 0, refreshEpoch = 0, reconnectTimer, retry = 0, paused = false, busy = false, attached = null;
 let lastOutputTop = 0, readingTimer;
 let wrapped = load('tote.wrapText', true);
+let alternateScreen = false, fitGrid = load('tote.fitGrid', true);
+const reading = () => wrapped && !alternateScreen;
+const terminalFont = 13;
 let hostSizeSync = false;
 let term = null, termStream = null, terminalSession = null, ready = false, polling, refreshTimer, messageTimer;
 let discoveryInitialized = false, scanning = false, pendingProbes = 0, activeScan = null, discoveryTimer;
@@ -287,7 +290,7 @@ async function showPane(next) {
   if (pane.kind !== 'term') { showEmpty('This pane is not supported on Android.'); return; }
   $('terminal-scroll').hidden = false;
   if (!term) {
-    term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: 13, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
+    term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: terminalFont, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
     term.open($('terminal'));
     attachTerminalTouch($('terminal-scroll'), term, () => paneEpoch,
       () => ready && !busy && attached === pane?.ref && !inputBlocked() && !closing.has(inputKey()) && pane?.session?.alive);
@@ -325,7 +328,8 @@ async function showPane(next) {
     },
     onParsed: p => {
       if (token !== paneEpoch) return;
-      if (wrapped) { if (p.replay) renderReading(true); else scheduleReading(); }
+      if (alternateScreen !== (term.buffer.active.type === 'alternate')) applyReadingMode();
+      else if (reading()) { if (p.replay) renderReading(true); else scheduleReading(); }
       else if (p.replay || (p.follow && followingOutput())) revealOutput();
     },
   });
@@ -342,29 +346,43 @@ async function showPane(next) {
   }
   catch (e) { if (token === paneEpoch) { attached = null; controls(); } throw e; }
 }
-function cellSize() {
+function cellSize(fontSize = terminalFont) {
   const context = document.createElement('canvas').getContext('2d');
-  context.font = '13px monospace';
+  context.font = fontSize + 'px monospace';
+  const metrics = context.measureText('W');
   const row = term?.element?.querySelector('.xterm-rows > div');
-  return {width:context.measureText('W').width, height:row?.getBoundingClientRect().height || 16};
+  const height = term?.options.fontSize === fontSize && row?.getBoundingClientRect().height;
+  return {width:metrics.width, height:height || Math.ceil(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent) || 16};
+}
+function layoutTerminal() {
+  if (!term) return;
+  const available = $('terminal-scroll').clientWidth - 34; // padding and xterm scrollbar
+  const base = cellSize();
+  const fontSize = alternateScreen && fitGrid && available > 0
+    ? Math.max(1, Math.min(terminalFont, Math.floor(terminalFont * available / (term.cols * base.width))))
+    : terminalFont;
+  if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize;
+  const cell = fontSize === terminalFont ? base : cellSize(fontSize);
+  $('terminal').style.width = Math.ceil(term.cols * cell.width + 18) + 'px';
+  $('terminal').style.height = alternateScreen ? 'auto' : Math.ceil(term.rows * cell.height) + 'px';
 }
 function setTerminalSize(cols, rows) {
-  if (!term) return;
-  const cell = cellSize(); term.resize(cols, rows);
-  $('terminal').style.width = Math.ceil(cols * cell.width + 18) + 'px';
-  $('terminal').style.height = Math.ceil(rows * cell.height) + 'px';
+  term.resize(cols, rows);
+  layoutTerminal();
 }
 function showEmpty(text) { $('empty').textContent = text; $('empty').hidden = false; controls(); }
 // A desktop terminal can be much taller than the phone. Follow the active
 // output row in the outer scroller as well as xterm's own scrollback viewport.
 function followingOutput() {
-  if (wrapped) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }
+  if (alternateScreen) return false; // A full-screen app owns the grid. Keep the reader’s pan position.
+  if (reading()) { const el = $('terminal-scroll'); return el.scrollHeight - el.clientHeight - el.scrollTop <= 1; }
   return term && Math.abs($('terminal-scroll').scrollTop - lastOutputTop) <= 1 &&
     term.buffer.active.viewportY >= term.buffer.active.baseY;
 }
 function revealOutput() {
   if (!term || $('terminal-scroll').hidden) return;
-  if (wrapped) { $('terminal-scroll').scrollTop = $('terminal-scroll').scrollHeight; return; }
+  if (alternateScreen) return;
+  if (reading()) { $('terminal-scroll').scrollTop = $('terminal-scroll').scrollHeight; return; }
   term.scrollToBottom();
   const screen = $('terminal').querySelector('.xterm-screen');
   const rowHeight = screen?.getBoundingClientRect().height / term.rows || cellSize().height;
@@ -373,25 +391,42 @@ function revealOutput() {
   lastOutputTop = scroller.scrollTop;
 }
 function renderReading(forceFollow = false) {
-  if (!term || !wrapped) return;
+  if (!term || !reading()) return;
   const follow = forceFollow || followingOutput();
   renderTerminalReading($('terminal-text'), term.buffer.active, {theme:term.options.theme,brightBold:term.options.drawBoldTextInBrightColors});
   if (follow) revealOutput();
 }
 function scheduleReading() {
-  if (!wrapped || readingTimer) return;
+  if (!reading() || readingTimer) return;
   const token = paneEpoch;
   readingTimer = setTimeout(() => { readingTimer = null; if (token === paneEpoch) renderReading(); }, 60);
 }
 function applyReadingMode() {
-  $('terminal-scroll').classList.toggle('reading', wrapped);
-  $('terminal-text').hidden = !wrapped;
-  $('reading-mode').setAttribute('aria-pressed', String(wrapped));
-  renderReading(true); if (!wrapped) { term?.refresh(0, term.rows - 1); revealOutput(); }
+  alternateScreen = term?.buffer.active.type === 'alternate';
+  const scroller = $('terminal-scroll');
+  scroller.classList.toggle('reading', reading());
+  $('terminal-text').hidden = !reading();
+  const button = $('reading-mode');
+  button.textContent = alternateScreen ? 'Fit grid to width' : 'Wrap text';
+  button.setAttribute('aria-pressed', String(alternateScreen ? fitGrid : wrapped));
+  layoutTerminal();
+  if (reading()) renderReading(true);
+  else if (term) {
+    term.refresh(0, term.rows - 1);
+    if (alternateScreen) { scroller.scrollTop = 0; scroller.scrollLeft = 0; }
+    else revealOutput();
+  }
 }
-$('reading-mode').onclick = () => { wrapped = !wrapped; save('tote.wrapText', wrapped); applyReadingMode(); };
+$('reading-mode').onclick = () => {
+  if (alternateScreen) { fitGrid = !fitGrid; save('tote.fitGrid', fitGrid); }
+  else { wrapped = !wrapped; save('tote.wrapText', wrapped); }
+  applyReadingMode();
+};
 applyReadingMode();
-new ResizeObserver(() => { if (followingOutput()) revealOutput(); }).observe($('stage'));
+new ResizeObserver(() => {
+  if (alternateScreen) layoutTerminal();
+  else if (followingOutput()) revealOutput();
+}).observe($('stage'));
 function hostEvent(event, p) {
   if (event === 'pty:data' && p.id === attached && term) {
     return termStream?.write({ ...p, follow: p.replay || followingOutput() });

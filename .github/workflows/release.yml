@@ -93,6 +93,21 @@ jobs:
       - run: npm ci
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - name: Install pinned Mac project signing tool
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          case "$(uname -m)" in
+            arm64) target=aarch64; digest=d1a532150adaf90048260d76359261aa716abafc45c53c5dc18845029184334a ;;
+            x86_64) target=x86_64; digest=14ef11bedd51a8d95eafd767939ae96d5900e5a61511bef75bb21db6e7c74140 ;;
+            *) exit 1 ;;
+          esac
+          name="apple-codesign-0.29.0-${target}-apple-darwin"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o signer.tar.gz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$name.tar.gz"
+          echo "$digest  signer.tar.gz" | shasum -a 256 --check
+          tar -xzf signer.tar.gz "$name/rcodesign"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
       - name: Check local Mac updater handoff with native Electron
         if: runner.os == 'macOS'
         run: |

@@ -9,7 +9,7 @@ const config={...pkg.build,directories:{...pkg.build.directories,output:"dist/re
 
 // Apple Silicon requires a valid signature even for local preview launches.
 // An ad-hoc signature carries no publisher identity and is never notarized.
-if(!signed && process.platform==='darwin') config.afterPack=async context=>{
+if(process.platform==='darwin') config.afterPack=async context=>{
   const app=require('node:path').join(context.appOutDir,'Tote.app');
   await require('@electron/osx-sign').signAsync({app,identity:'-',identityValidation:false,gatekeeperAssess:false,
     optionsForFile:()=>({hardenedRuntime:false})});
@@ -24,7 +24,11 @@ async function run() {
     delete process.env.MAC_PROJECT_PASSWORD;
     config.extraMetadata = { toteMacUpdates:true };
     await withSigningKey({pkcs12,password}, async ({signBundle,signImage}) => {
-      config.afterPack = context => signBundle(require('node:path').join(context.appOutDir,'Tote.app'));
+      const signComponents = config.afterPack;
+      config.afterPack = async context => {
+        await signComponents(context);
+        signBundle(require('node:path').join(context.appOutDir,'Tote.app'));
+      };
       await build({config,publish:'never'});
       signImage(require('node:path').resolve(`dist/release/Tote-${pkg.version}-mac-${process.arch}.dmg`));
     });

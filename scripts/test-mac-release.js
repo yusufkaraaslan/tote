@@ -62,7 +62,7 @@ async function rehearse() {
         await signBundle(app,bundleId);
       }
     });
-    // The signing keychain is already gone when Squirrel checks the new app.
+    // The runner never imports or trusts the signing certificate.
     execFileSync('ditto',['-c','-k','--sequesterRsrc','--keepParent',fixtureApp(version),zip]);
     execFileSync(process.execPath,['scripts/test-packaged.js'],{stdio:'inherit',env:{
       ...process.env,TOTE_TEST_MAC_SOURCE:fixtureApp('0.0.1'),TOTE_TEST_MAC_REOPENED:installed,

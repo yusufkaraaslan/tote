@@ -4,10 +4,9 @@ const pkg=require('../package.json');
 check(undefined,process.env.RELEASE_TAG);
 const signed=process.env.TOTE_SIGNED_RELEASE==='true';
 if(signed) require('./release-signing').check(process.platform);
-const config={...pkg.build,directories:{...pkg.build.directories,output:"dist/release"},forceCodeSigning:signed && process.platform!=='linux',
-  mac:{...pkg.build.mac,hardenedRuntime:true, ...(signed?{}:{identity:null,notarize:false})}};
-// Enable native updates only in Developer ID builds from the production workflow.
-if (signed && process.platform === 'darwin') config.extraMetadata = { toteMacUpdates: true };
+const config={...pkg.build,directories:{...pkg.build.directories,output:"dist/release"},forceCodeSigning:signed && process.platform==='win32',
+  mac:{...pkg.build.mac,identity:null,notarize:false}};
+
 // Apple Silicon requires a valid signature even for local preview launches.
 // An ad-hoc signature carries no publisher identity and is never notarized.
 if(!signed && process.platform==='darwin') config.afterPack=async context=>{
@@ -16,4 +15,19 @@ if(!signed && process.platform==='darwin') config.afterPack=async context=>{
     optionsForFile:()=>({hardenedRuntime:false})});
   require('node:child_process').execFileSync('codesign',['--verify','--deep','--strict',app],{stdio:'inherit'});
 };
-build({config,publish:'never'}).catch(error=>{console.error(error.message);process.exit(1);});
+async function run() {
+  if (signed && process.platform === 'darwin') {
+    const { withSigningKey } = require('./mac-release-signing');
+    const pkcs12 = Buffer.from(process.env.MAC_PROJECT_P12,'base64');
+    const password = process.env.MAC_PROJECT_PASSWORD;
+    delete process.env.MAC_PROJECT_P12;
+    delete process.env.MAC_PROJECT_PASSWORD;
+    config.extraMetadata = { toteMacUpdates:true };
+    await withSigningKey({pkcs12,password}, async ({signBundle,signImage}) => {
+      config.afterPack = context => signBundle(require('node:path').join(context.appOutDir,'Tote.app'));
+      await build({config,publish:'never'});
+      signImage(require('node:path').resolve(`dist/release/Tote-${pkg.version}-mac-${process.arch}.dmg`));
+    });
+  } else await build({config,publish:'never'});
+}
+run().catch(error=>{console.error(error.message);process.exit(1);});

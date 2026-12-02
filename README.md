@@ -29,7 +29,7 @@ Tote organizes their windows and files while each provider keeps its own convers
 | Debian / Ubuntu x64 | [.deb package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-amd64.deb) |
 | Arch Linux x64 | [.pacman package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-x64.pacman) |
 | Android | [Android 13+ APK](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-android.apk) |
-| macOS (Apple Silicon and Intel) | Preview builds for both architectures · [Build from source](#build-from-source) |
+| macOS (Apple Silicon and Intel) | [Mac release downloads](https://github.com/yusufkaraaslan/tote/releases/latest) · starting with 0.5.16, choose the arm64 or x64 disk image |
 | Windows | [Build from source](#build-from-source) |
 
 Mark the AppImage executable before opening it. On Android, allow installation from

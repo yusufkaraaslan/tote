@@ -78,7 +78,7 @@ test('release validation rejects drift and missing signing without printing secr
   fs.writeFileSync(path.join(dir,'release.json'),JSON.stringify({...release,version:next,androidVersionCode:release.androidVersionCode+1}));
   fs.writeFileSync(path.join(dir,'docs/releases/v'+next+'.md'),'Next release');
   assert.equal(check(dir,'v'+next).version,next);
-  const signing=require('./release-signing');assert.throws(()=>signing.check('darwin',{CSC_LINK:'never-print-this'}),e=>e.message.includes('APPLE_ID')&&!e.message.includes('never-print-this'));
+  const signing=require('./release-signing');assert.throws(()=>signing.check('darwin',{CSC_LINK:'never-print-this'}),e=>e.message.includes('MAC_PROJECT_PASSWORD')&&!e.message.includes('never-print-this'));
   assert.throws(()=>signing.check('android',{}),/ANDROID_KEYSTORE_PATH/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

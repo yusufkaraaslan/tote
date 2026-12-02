@@ -6,7 +6,7 @@ const { productionPlatforms } = require('./release-targets');
 const REPO = 'yusufkaraaslan/tote';
 const PLATFORM_SECRETS = {
   linux: [],
-  darwin: ['MAC_CSC_LINK', 'MAC_CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID'],
+  darwin: ['MAC_PROJECT_P12', 'MAC_PROJECT_PASSWORD'],
   win32: ['WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD'],
   android: ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
 };

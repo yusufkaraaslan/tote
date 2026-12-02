@@ -77,7 +77,7 @@ jobs:
     environment: ${{ needs.plan.outputs.signed == 'true' && 'release-signing' || 'preview' }}
     env:
       TOTE_SIGNED_RELEASE: ${{ needs.plan.outputs.signed }}
-      CSC_IDENTITY_AUTO_DISCOVERY: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && 'true' || 'false' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -104,14 +104,16 @@ jobs:
           "$RUNNER_TEMP/Electron.app/Contents/MacOS/Electron" scripts/test-mac-update.js
       - name: Package desktop (never publish from builder)
         env:
-          CSC_LINK: ${{ needs.plan.outputs.signed == 'true' && (matrix.platform == 'darwin' && secrets.MAC_CSC_LINK || matrix.platform == 'win32' && secrets.WIN_CSC_LINK) || '' }}
-          CSC_KEY_PASSWORD: ${{ needs.plan.outputs.signed == 'true' && (matrix.platform == 'darwin' && secrets.MAC_CSC_KEY_PASSWORD || matrix.platform == 'win32' && secrets.WIN_CSC_KEY_PASSWORD) || '' }}
-          APPLE_ID: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_LINK: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'win32' && secrets.WIN_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'win32' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          MAC_PROJECT_P12: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && secrets.MAC_PROJECT_P12 || '' }}
+          MAC_PROJECT_PASSWORD: ${{ needs.plan.outputs.signed == 'true' && matrix.platform == 'darwin' && secrets.MAC_PROJECT_PASSWORD || '' }}
         run: node scripts/build-release.js
       - name: Packaged Electron version, assets and PTY smoke test
         run: node scripts/test-packaged.js
+      - name: Rehearse a project-signed Mac viewer upgrade with a live terminal
+        if: runner.os == 'macOS'
+        run: node scripts/test-mac-release.js
       - name: Verify production signatures
         if: needs.plan.outputs.signed == 'true'
         run: node scripts/verify-release-signing.js

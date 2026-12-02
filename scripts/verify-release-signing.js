@@ -1,16 +1,17 @@
 const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
 const dist=path.resolve('dist/release');
 if(process.platform==='darwin'){
- // Verify the distributed updater payload after extraction, including the stapled ticket.
+ // Verify the distributed updater payload after extraction, against the pinned project certificate.
  const version = require('../release.json').version;
  const archive = path.join(dist, require('../src/shared/updates').macArchiveName(version, process.arch));
  const staging = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tote-verify-mac-'));
  try {
   execFileSync('ditto',['-x','-k',archive,staging],{stdio:'inherit'});
   const app = path.join(staging,'Tote.app');
-  execFileSync('codesign',['--verify','--deep','--strict',app],{stdio:'inherit'});
-  execFileSync('xcrun',['stapler','validate',app],{stdio:'inherit'});
-  execFileSync('spctl',['--assess','--type','execute',app],{stdio:'inherit'});
+  const {verifyBundle,certificateHash,publicCertificate} = require('./mac-release-signing');
+  verifyBundle(app);
+  execFileSync('codesign',['--verify','--strict','-R=certificate leaf = H"'+certificateHash(publicCertificate)+'"',
+    path.join(dist,`Tote-${version}-mac-${process.arch}.dmg`)],{stdio:'inherit'});
  } finally { fs.rmSync(staging,{recursive:true,force:true}); }
 }else if(process.platform==='win32'){
  const files=[path.join(dist,'win-unpacked/Tote.exe'),...fs.readdirSync(dist).filter(n=>n.endsWith('.exe')).map(n=>path.join(dist,n))];

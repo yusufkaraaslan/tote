@@ -6,7 +6,7 @@ if(!process.env.TOTE_PACKAGED_ASAR) {
  if(process.platform==='linux'){bin=path.join(dist,'linux-unpacked','tote');asar=path.join(dist,'linux-unpacked/resources/app.asar');}
  else if(process.platform==='win32'){bin=path.join(dist,'win-unpacked/Tote.exe');asar=path.join(dist,'win-unpacked/resources/app.asar');}
  else { const folder=fs.readdirSync(dist).find(n=>/^mac(?:-arm64)?$/.test(n));assert(folder,'Missing macOS package');const app=path.join(dist,folder,'Tote.app/Contents');bin=path.join(app,'MacOS/Tote');asar=path.join(app,'Resources/app.asar'); }
- const r=spawnSync(bin,[__filename],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1',TOTE_PACKAGED_ASAR:asar},stdio:'inherit',timeout:150000});
+ const r=spawnSync(bin,[__filename],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1',TOTE_PACKAGED_ASAR:asar},stdio:'inherit',timeout:process.env.TOTE_TEST_MAC_SOURCE ? 300000 : 150000});
  if(r.error)console.error(r.error.message); process.exit(r.status??1);
 } else {
  const asar=process.env.TOTE_PACKAGED_ASAR, expected=require('../release.json').version;
@@ -44,10 +44,11 @@ async function backgroundSmoke(asar) {
   // Rehearse replacement using a disposable installation, never the real app.
   const source=process.platform==='darwin'?path.resolve(process.execPath,'../../..'):path.dirname(process.execPath);
   const installation=path.join(dir,process.platform==='darwin'?'Installed Tote.app':'installed');
-  await disk.promises.cp(source,installation,{recursive:true,dereference:false,verbatimSymlinks:true});
+  await disk.promises.cp(process.env.TOTE_TEST_MAC_SOURCE || source,installation,{recursive:true,dereference:false,verbatimSymlinks:true});
+  const installAsar = process.env.TOTE_TEST_MAC_SOURCE ? 'Contents/Resources/tote.asar' : path.relative(source,asar);
   const launch=await installRuntime({dataDir:dir,
    executable:path.join(installation,path.relative(source,process.execPath)),
-   appPath:path.join(installation,path.relative(source,asar)),packaged:true});
+   appPath:path.join(installation,installAsar),packaged:true});
   assert.notEqual(launch.executable,process.execPath);
   host=new LocalHost(dir,launch);
   const status=await host.start();assert.notEqual(status.pid,process.pid);
@@ -66,8 +67,23 @@ async function backgroundSmoke(asar) {
   host.close();
   // Installers may remove every file at the old desktop path. The host's
   // private runtime must continue to execute, including its native PTY.
-  await disk.promises.rm(installation,{recursive:true,force:true});
-  assert(!fs.existsSync(installation));
+  if (process.env.TOTE_TEST_MAC_SOURCE) {
+    const exe = path.join(installation,path.relative(source,process.execPath));
+    const env = {...process.env};
+    delete env.ELECTRON_RUN_AS_NODE;
+    const viewer = require('node:child_process').spawn(exe,[],{env,stdio:'inherit'});
+    try {
+      const marker = process.env.TOTE_TEST_MAC_REOPENED;
+      const deadline = Date.now()+90000;
+      while(!fs.existsSync(marker) && Date.now()<deadline) await new Promise(r=>setTimeout(r,200));
+      assert(fs.existsSync(marker),'Mac updater must install and reopen the new bundle');
+      const result = JSON.parse(fs.readFileSync(marker));
+      assert.deepEqual(result,{version:require('../release.json').version,executable:fs.realpathSync(exe)});
+    } finally { if(viewer.exitCode===null) viewer.kill(); }
+  } else {
+    await disk.promises.rm(installation,{recursive:true,force:true});
+    assert(!fs.existsSync(installation));
+  }
   const nextLaunch=await installRuntime({dataDir:dir,executable:process.execPath,appPath:asar,packaged:true});
   host=new LocalHost(dir,nextLaunch);
   assert.equal((await host.start()).pid,status.pid,'replacement viewer must reuse the running host');

@@ -1,6 +1,6 @@
 # Release readiness and the self-update sequence
 
-The background host implementation is merged in #41. The first self-update targets were Linux and Android. The 0.5.15 candidate ships Linux and Android. Mac previews cover Intel and Apple Silicon while Apple signing credentials and a signed upgrade rehearsal are pending. Continue in this order:
+The background host implementation is merged in #41. The first self-update targets were Linux and Android. The 0.5.15 candidate ships Linux and Android. The 0.5.16 candidate adds project-signed Intel and Apple Silicon disk images and in-app updates. Continue in this order:
 
 1. Release readiness (#3/#17): exact-commit preview CI, production signing setup, signed build rehearsal and physical verification below.
 2. Review the remaining dependency proposals. Keep desktop/mobile terminal libraries aligned and major Capacitor/Gradle/runtime changes separate. Repeat affected release checks after changing dependencies.
@@ -22,7 +22,7 @@ Leave unavailable checks **pending**. A failed check needs a linked fix and reru
 
 | Check | Evidence to record | Current status |
 | --- | --- | --- |
-| macOS identity/notarization | Developer ID/team, codesign and stapler results for the distributed app; launch without bypassing OS verification | Pending for signed Mac release |
+| macOS project identity | Pinned certificate, codesign verification of the release app and disk image, first launch and subsequent in-app upgrade | Pending for signed Mac release |
 | Windows identity | Valid Authenticode publisher on the app and installer; installation/launch result | Deferred until Windows production |
 | Android identity | Verified signing continuity or migration from the installed/released APK; in-place upgrade succeeds and data persists | API 33/35 emulator upgrades passed; owner reported physical code-11 app working on 2026-11-17; detailed data-retention check not individually recorded |
 | Desktop upgrade with a live host | Start a real agent, record host PID and shell marker, save documents, install reviewed candidate, reopen; PID/state/layout persist; new viewer reports any version mismatch | Pending for Linux production; macOS/Windows before promotion |

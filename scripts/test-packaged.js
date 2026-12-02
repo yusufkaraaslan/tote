@@ -45,7 +45,7 @@ async function backgroundSmoke(asar) {
   const source=process.platform==='darwin'?path.resolve(process.execPath,'../../..'):path.dirname(process.execPath);
   const installation=path.join(dir,process.platform==='darwin'?'Installed Tote.app':'installed');
   await disk.promises.cp(process.env.TOTE_TEST_MAC_SOURCE || source,installation,{recursive:true,dereference:false,verbatimSymlinks:true});
-  const installAsar = process.env.TOTE_TEST_MAC_SOURCE ? 'Contents/Resources/tote.asar' : path.relative(source,asar);
+  const installAsar = process.env.TOTE_TEST_MAC_SOURCE ? 'Contents/Resources/host/app.asar' : path.relative(source,asar);
   const launch=await installRuntime({dataDir:dir,
    executable:path.join(installation,path.relative(source,process.execPath)),
    appPath:path.join(installation,installAsar),packaged:true});

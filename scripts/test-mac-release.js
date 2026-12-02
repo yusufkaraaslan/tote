@@ -28,8 +28,11 @@ async function rehearse() {
       for (const v of ['0.0.1',version]) {
         const app = fixtureApp(v), resources = path.join(app,'Contents/Resources');
         execFileSync('ditto',[source,app]);
+        // node-pty derives the physical spawn-helper location from the literal
+        // app.asar basename. Preserve it when moving the production host.
+        fs.mkdirSync(path.join(resources,'host'));
         for (const suffix of ['','.unpacked']) {
-          fs.renameSync(path.join(resources,'app.asar'+suffix),path.join(resources,'tote.asar'+suffix));
+          fs.renameSync(path.join(resources,'app.asar'+suffix),path.join(resources,'host','app.asar'+suffix));
         }
         const fixture = path.join(dir,'entry-'+v);
         fs.mkdirSync(fixture);
@@ -47,7 +50,7 @@ async function rehearse() {
             }
             const artifact = {name:'update.zip',size:fs.statSync(zip).size,
               sha256:crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex')};
-            const {installMacUpdate} = require(path.join(process.resourcesPath,'tote.asar/src/main/macUpdate'));
+            const {installMacUpdate} = require(path.join(process.resourcesPath,'host/app.asar/src/main/macUpdate'));
             await installMacUpdate({file:zip,artifact,app,native:autoUpdater,assertGuard:()=>{}});
           }).catch(error=>{fs.writeFileSync(marker,JSON.stringify({error:error.message}));app.exit(1);});
         `);

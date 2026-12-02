@@ -2461,9 +2461,13 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
       tote.ptyWrite(sid, d);
     }
   };
-  // Keystrokes only: this xterm's answers to the program's queries are dropped,
-  // because the host's mirror answers them once for every window (termreports.js).
-  term.onData((d) => { if (!window.TermReports.isTermReport(d)) send(d); });
+  term.onData((d) => {
+    if (window.TermReports.isTermReport(d)) return; // The host mirror answers once.
+    // xterm also reports focus when an app enables focus tracking during a
+    // redraw or replay. Only the current controller speaks for shared focus.
+    if ((d === '\x1b[I' || d === '\x1b[O') && !entry.controlsSize) return;
+    send(d);
+  });
 
   // Keys Tote steals from the agent. A TUI owns every bare key, so both of these
   // ride on Shift, which Claude Code and Codex leave alone:

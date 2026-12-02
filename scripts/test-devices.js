@@ -651,6 +651,23 @@ describe('transfers', () => {
     } finally { await w.done(); }
   });
 
+  test('a save picker from a closed renderer cannot cancel its replacement download', async () => {
+    const { DownloadFiles } = require('../src/main/saveTransfer');
+    const sink = new DownloadFiles(), h = hostHarness();
+    const req = {op:'open',name:'empty.bin',size:0};
+    let dismiss;
+    try {
+      const old = sink.call('desktop',req,() => new Promise(resolve => { dismiss = resolve; }));
+      sink.close('desktop');
+      const target = path.join(h.tmp,'empty.bin');
+      const {id} = await sink.call('desktop',req,async () => target);
+      dismiss(null);
+      assert.deepEqual(await old,{});
+      assert.deepEqual(await sink.call('desktop',{op:'finish',id}),{saved:true});
+      assert.equal(fs.statSync(target).size,0);
+    } finally { sink.close('desktop'); h.cleanup(); }
+  });
+
   test('incomplete transfers, changed files and competing destinations fail cleanly', async () => {
     const h = hostHarness(), root = path.join(h.tmp,'one');
     for (const id of ['v','other']) h.host.addViewer({id,send(){}});

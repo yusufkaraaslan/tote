@@ -22,14 +22,15 @@ class DownloadFiles {
       this.jobs.set(owner,job);
       try {
         const target = await choose(name);
-        if (!target || this.jobs.get(owner) !== job) { this.close(owner); return {}; }
+        if (this.jobs.get(owner) !== job) return {};
+        if (!target) { this.close(owner); return {}; }
         job.target = target;
         job.original = fs.existsSync(target) ? fs.lstatSync(target,{bigint:true}) : null;
         if (job.original && !job.original.isFile()) throw Error('Choose a regular destination file');
         const temp = path.join(path.dirname(target), '.tote-download-' + job.id);
         job.fd = fs.openSync(temp,'wx',0o600); job.temp = temp;
         return {id:job.id};
-      } catch (error) { this.close(owner); throw error; }
+      } catch (error) { if (this.jobs.get(owner) === job) this.close(owner); throw error; }
     }
     const job = this.jobs.get(owner);
     if (!job || req.id !== job.id) throw Error('Unknown download');

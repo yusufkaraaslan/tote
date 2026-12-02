@@ -347,6 +347,11 @@ async function createWindow(workspaceId) {
   // Its terminals keep running: the sessions belong to the host, and another
   // window -- or a later one -- re-attaches with a replay.
   const wcId = wc.id;
+  // A new renderer cannot finish a save operation started by its predecessor.
+  wc.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) downloadFiles.close(wcId);
+  });
+  wc.on('render-process-gone', () => downloadFiles.close(wcId));
   win.on('closed', () => {
     const w = viewing.get(wcId);
     if (w) {

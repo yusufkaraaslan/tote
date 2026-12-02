@@ -177,6 +177,22 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#files').click()");await until("document.querySelector('#file-content .file')!==null");await run("document.querySelector('#file-content .file').click()");await until("document.querySelector('#file-content pre')!==null");
   assert.match(await run("document.querySelector('#file-content pre').textContent"),/<script>untrusted/);
   assert.equal(await run("!!document.querySelector('#file-content script')"),false);
+  await run("document.querySelector('#file-content button').click()");
+  await until("testState.fileSave?.some(req=>req.op==='finish')");
+  assert.equal(await run("testState.fileSave.find(req=>req.op==='write').b64"),'/wA=');
+  await run("document.querySelector('#file-back').click()");
+  await until("document.querySelector('#file-content .file') && !document.querySelector('#upload-root').hidden");
+  await run(`(() => {
+    const click=HTMLInputElement.prototype.click;
+    HTMLInputElement.prototype.click=function() {
+      HTMLInputElement.prototype.click=click;
+      const data=new DataTransfer();data.items.add(new File([new Uint8Array([255,0])],'audio.bin'));
+      this.files=data.files;this.dispatchEvent(new Event('change'));
+    };
+    document.querySelector('#upload-root').click();
+  })()`);
+  await until("testCalls.some(c=>c.m==='workspace:transfer' && c.a[0].op==='write' && c.a[0].b64==='/wA=')");
+  assert(await run("testCalls.some(c=>c.m==='workspace:transfer' && c.a[0].op==='upload' && c.a[0].wsId==='work' && c.a[0].path==='audio.bin')"));
   await select('groups','review');await until("!document.querySelector('#terminal-scroll').hidden");
   assert(await run("document.querySelector('#stage').clientHeight/document.querySelector('#workspace').clientHeight>.65"),'terminal has most of the screen');
   win.showInactive();
@@ -262,7 +278,19 @@ app.whenReady().then(async()=>{
   const historyWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
   assert.equal(historyWrites,1,'swiping local history never sends terminal input');
   await run("document.querySelector('#reading-mode').click();emitOutput('s1','\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[HFull screen')");
-  await until("document.querySelector('#terminal-text').textContent==='Full screen'");
+  await until("document.querySelector('#terminal-text').hidden && terminalText().includes('Full screen')");
+  const resizeCalls = await run("testCalls.filter(c=>c.m==='pty:resize').length");
+  // A late attach can start directly inside a desktop-sized alternate buffer.
+  await run("emitOutput('s1','\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[HLeft panel\\x1b[1;95HRight panel',{cols:110,rows:34,replay:true})");
+  await until("terminalText().includes('Right panel') && document.querySelector('#terminal-text').hidden");
+  const gridWidth = () => run("document.querySelector('.xterm-screen').getBoundingClientRect().width");
+  assert(await gridWidth() <= await run("document.querySelector('#stage').clientWidth-16"),'full-screen columns fit on the phone');
+  await run("document.querySelector('#reading-mode').click()");
+  assert(await gridWidth() > await run("document.querySelector('#stage').clientWidth"),'actual-size grid can be panned');
+  await run("document.querySelector('#reading-mode').click()");
+  await until("document.querySelector('.xterm-screen').getBoundingClientRect().width<=document.querySelector('#stage').clientWidth-16");
+  assert.deepEqual(await run("terminalSize()"),{cols:110,rows:34});
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:resize').length"),resizeCalls);
   await swipe(100);
   await until("testCalls.some(c=>c.m==='pty:write' && c.a[0].data.startsWith('\\x1b[<64;'))");
   await run("document.querySelector('#observe').click()");
@@ -271,9 +299,12 @@ app.whenReady().then(async()=>{
   await swipe(-100);
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),wheelWrites,'read-only swipes stay local');
   await run("document.querySelector('#take-control').click();emitOutput('s1','\\x1b[?1006l\\x1b[H\\x1b[2JLegacy mouse')");
-  await until("!document.querySelector('#fit').disabled && document.querySelector('#terminal-text').textContent==='Legacy mouse'");
+  await until("!document.querySelector('#fit').disabled && terminalText().includes('Legacy mouse')");
   await swipe(-100);
   await until("testCalls.some(c=>c.m==='pty:write' && c.a[0].data.startsWith('\\x1b[Ma'))");
+  await run("emitOutput('s1','\\x1b[?1049l\\r\\nSHELL_RETURNED')");
+  await until("!document.querySelector('#terminal-text').hidden && document.querySelector('#terminal-text').textContent.includes('SHELL_RETURNED')");
+  assert.equal(await run("document.querySelector('#reading-mode').textContent"),'Wrap text');
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");

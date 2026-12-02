@@ -42,6 +42,12 @@ Object.assign(api, {
   getSettings: async () => ({setupDone:true}), deviceCurrent: async () => null,
   getCliProfiles: async () => [{id:'shell',name:'Plain Shell',command:'',args:[]}], ptyList: async () => sessions,
   tree: async () => [{name:'src',path:'src',type:'dir',children:[]},{name:'notes.md',path:'notes.md',type:'file',kind:'text'}],
+  transferFile: async (request, device) => {
+    calls.push({method:'transferFile',request,device});
+    if (request.op==='upload' || request.op==='download') return {token:'test',size:2};
+    return request.op==='read' ? '/wA=' : true;
+  },
+  saveTransfer: async request => { calls.push({method:'saveTransfer',request});return request.op==='open' ? {id:'sink'} : {saved:true}; },
   deviceSettings: async () => ({keepAwake:false}), checkCommand: async () => true,
   saveSettings: async settings => { calls.push({method:'saveSettings',settings}); },
   launchApp: async id => { calls.push({method:'launchApp',id}); return {launched:'Editor',workspace:active}; },
@@ -66,6 +72,14 @@ app.whenReady().then(async () => {
   const errors = [];
   win.webContents.on('console-message', (_e, _level, message) => { if (/Uncaught|TypeError|ReferenceError/.test(message)) errors.push(message); });
   const run = code => win.webContents.executeJavaScript(code);
+  async function waitForTransfer(method, op) {
+    for (let i=0; i<100; i++) {
+      const calls = await run('tote.testCalls()');
+      if (calls.some(c => c.method === method && c.request.op === op)) return;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    throw Error('Timed out waiting for ' + method + ' ' + op);
+  }
   const settle = () => run('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
   try {
     await win.loadFile(path.join(root, 'src/renderer/index.html'));
@@ -185,6 +199,21 @@ app.whenReady().then(async () => {
     await settle();
     assert.equal(await run("getComputedStyle(document.querySelector('#files-panel')).backgroundColor"), 'rgb(12, 12, 11)');
     assert.equal(await run("getComputedStyle(document.querySelector('.tree-row.dir .name')).color"), 'rgb(122, 158, 176)');
+    await run("document.querySelector('.tree-download').click()");
+    await waitForTransfer('saveTransfer', 'finish');
+    assert(await run("tote.testCalls().then(calls=>calls.some(c=>c.method==='saveTransfer'&&c.request.b64==='/wA='))"));
+    await run(`(() => {
+      const click=HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click=function(){
+        HTMLInputElement.prototype.click=click;
+        const data=new DataTransfer(); data.items.add(new File([new Uint8Array([255,0])],'audio.bin'));
+        this.files=data.files; this.dispatchEvent(new Event('change'));
+      };
+      document.querySelector('.tree-row.dir').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));
+      [...document.querySelectorAll('.ctx-item')].find(e=>e.textContent.startsWith('Upload files here')).click();
+    })()`);
+    await waitForTransfer('transferFile', 'write');
+    assert(await run("tote.testCalls().then(calls=>calls.some(c=>c.method==='transferFile'&&c.request.path==='src/audio.bin'&&c.device===''))"));
     assert(await run("document.querySelector('.tree-row .guide').textContent.includes('─')"));
     fs.writeFileSync(path.join(os.tmpdir(), 'tote-sidebar-expanded.png'), (await win.webContents.capturePage()).toPNG());
     win.setSize(800, 600);

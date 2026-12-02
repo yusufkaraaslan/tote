@@ -50,6 +50,7 @@ class Host {
       if (v) v.send(ev, payload);
     });
     this.methods = methods(this);
+    this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
     this.uploads = new Map();   // upload id -> { dir, file, wsId, providerId }
   }
 
@@ -65,6 +66,7 @@ class Host {
   }
 
   removeViewer(id) {
+    this.fileTransfers.drop(id);
     this.webPanes.remove(id);
     this.sessions.detachAll(id);
     this.viewers.delete(id);
@@ -296,6 +298,7 @@ function methods(host) {
 
     /* ----- files (the caller's space) ----- */
     'workspace:getRoot': (ctx) => host.ws(ctx).getRoot(),
+    'workspace:transfer': (ctx, req) => host.fileTransfers.call(ctx, req),
     'workspace:tree': (ctx) => host.ws(ctx).tree(),
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
     'workspace:readDoc': (ctx, rel) => host.ws(ctx).readDoc(rel),

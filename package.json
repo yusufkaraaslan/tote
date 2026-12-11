@@ -93,10 +93,10 @@
     "@xterm/xterm": "^6.0.0",
     "chokidar": "^6.0.0",
     "node-pty": "^1.0.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
-    "electron": "^45.5.0",
+    "electron": "^45.6.1",
     "electron-builder": "^26.18.1"
   },
   "allowScripts": {

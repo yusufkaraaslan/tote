@@ -77,6 +77,52 @@ test('local viewers attach while optional sharing setup is still pending', { tim
   }
 });
 
+test('sharing recovers when Tailscale becomes ready and disabling sharing cancels retries', async t => {
+  const dir = fixture(), runtime = new Runtime(dir);
+  const TS = require('../src/host/tailscale');
+  const { DeviceServer } = require('../src/host/server');
+  try {
+    await runtime.start();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let ready = false;
+    const ip = t.mock.method(TS, 'ip4', async () => {
+      if (!ready) throw Error('no Tailscale IPv4 address');
+      return '100.64.0.42';
+    });
+    const listen = t.mock.method(DeviceServer.prototype, 'start', async function ({ bind, port }) {
+      this.address = bind + ':' + port;
+    });
+    const settings = runtime.localMethods()['local:settings'];
+    const setSharing = enabled => settings(null, { ...runtime.cfg.getSettings(), shareDevice: enabled });
+    const tick = async () => { t.mock.timers.tick(15000); await runtime.settingsQueue; };
+    await setSharing(true);
+    assert.match(runtime.shareError, /no Tailscale IPv4/);
+    await tick();
+    assert.equal(ip.mock.callCount(), 2);
+    ready = true;
+    await tick();
+    assert.equal(runtime.sharing.address, '100.64.0.42:47821');
+    assert.equal(runtime.shareError, null);
+    await tick();
+    assert.equal(ip.mock.callCount(), 3);
+    assert.equal(listen.mock.callCount(), 1);
+
+    await setSharing(false);
+    ready = false;
+    await setSharing(true);
+    await setSharing(false);
+    ready = true;
+    await tick();
+    assert.equal(ip.mock.callCount(), 4);
+    assert.equal(runtime.sharing, null);
+    assert.equal(runtime.shareError, null);
+  } finally {
+    t.mock.timers.reset();
+    await runtime.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a real PTY survives its starting process exiting and reconnect preserves shell state without replaying input', { timeout: 45000 }, async () => {
   const dir = fixture(), host = new LocalHost(dir);
   let child;

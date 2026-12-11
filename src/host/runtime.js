@@ -144,24 +144,38 @@ class Runtime {
     finally { this.onStopped?.(); }
   }
 
-  applySettings() {
+  applySettings({ sharingOnly = false } = {}) {
     this.settingsQueue = this.settingsQueue.catch(() => {}).then(async () => {
       if (this.stopping) return;
-      this.applyAwake();
-      this.applyBridge();
+      clearTimeout(this.shareRetry);
+      if (!sharingOnly) {
+        this.applyAwake();
+        this.applyBridge();
+      }
       const settings = this.cfg.getSettings(), port = Number(settings.devicePort) || 47821;
       if (this.sharing && (!settings.shareDevice || !this.sharing.address.endsWith(':' + port))) {
         await this.sharing.stop(); this.sharing = null;
       }
-      this.shareError = null;
       if (settings.shareDevice === true && !this.sharing) {
         try {
           const bind = await TS.ip4();
           const server = new DeviceServer({ host: this.host, device: os.hostname(), tote: version,
             authorize: tailnetAuthorizer(), advertise: true });
           await server.start({ bind, port }); this.sharing = server;
-        } catch (e) { this.shareError = e.message; this.host.diagnostics.add('sharing', e); }
+        } catch (e) {
+          if (this.shareError !== e.message) this.host.diagnostics.add('sharing', e);
+          this.shareError = e.message;
+          // The host can start before Tailscale has acquired its address.
+          if (!this.stopping) {
+            this.shareRetry = setTimeout(() => {
+              this.applySettings({ sharingOnly: true }).catch(error => this.host.diagnostics.add('sharing', error));
+            }, 15000);
+            this.shareRetry.unref();
+          }
+          return;
+        }
       }
+      this.shareError = null;
     });
     return this.settingsQueue;
   }
@@ -225,6 +239,7 @@ class Runtime {
   async stop() {
     if (this.stopPromise) return this.stopPromise;
     clearInterval(this.upgradeTimer);
+    clearTimeout(this.shareRetry);
     this.stopping = true;
     if (this.ptys) this.ptys.stopping = true;
     this.stopPromise = (async () => {

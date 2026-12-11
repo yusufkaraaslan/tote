@@ -1,6 +1,6 @@
 {
-  "version": "0.5.18",
-  "androidVersionCode": 30,
+  "version": "0.5.19",
+  "androidVersionCode": 31,
   "protocol": 1,
   "releasePlatforms": [
     "linux",

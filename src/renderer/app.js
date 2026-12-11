@@ -1822,7 +1822,10 @@ function sliceFor(dev) {
 function stashSlice() {
   const s = {};
   for (const k of SLICE) s[k] = state[k];
-  for (const t of state.terms.values()) t.wasHidden = true;
+  for (const t of state.terms.values()) {
+    t.wasHidden = true;
+    t.pane.dropView = null;
+  }
   state.slices.set(state.deviceKey, s);
 }
 
@@ -2568,9 +2571,11 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
       if (deviceKey || isRemote(ws)) {
         if (hasFolder) throw Error('Choose files to copy into the workspace inbox.');
         const root = isRemote(ws) ? remoteInfo(wsId)?.root : ws.path;
+        // Hiding the pane invalidates this insertion even if it is shown again.
+        const dropView = pane.dropView ??= {};
         paths = await fileTransfers.drop(files, root);
         if (!paths?.length) return;
-        if (!writable()) { toast('Files saved in the inbox. The original terminal is no longer available for input.'); return; }
+        if (pane.dropView !== dropView || !writable()) { toast('Files saved in the inbox. The original terminal is no longer available for input.'); return; }
       } else {
         paths = files.map(f => tote.filePath(f)).filter(Boolean);
       }
@@ -2917,7 +2922,7 @@ function applyTiles() {
   const rects = T.rectsFor(S.tree, host, { gutter: GUTTER });
   const dockW = dockOnly ? Math.round(host.w * filesRatio()) : 0;
   if (dockOnly) rects.set(S.tree.id, { x: host.x, y: host.y, w: dockW, h: host.h });
-  for (const p of panes.values()) { p.el.classList.add('hidden'); p.el.dataset.leaf = ''; }
+  for (const p of panes.values()) p.el.dataset.leaf = '';
 
   for (const lf of live) {
     const p = panes.get(paneKey(lf));
@@ -2931,6 +2936,12 @@ function applyTiles() {
     p.el.style.width = r.w + 'px';
     p.el.style.height = r.h + 'px';
     p.el.style.zIndex = S.zoom === lf.id ? 20 : 1;
+  }
+  for (const p of panes.values()) {
+    if (!p.el.dataset.leaf) {
+      p.el.classList.add('hidden');
+      p.dropView = null;
+    }
   }
 
   for (const el of $('#tiles').querySelectorAll('.sharing-web')) el.inert = el.classList.contains('hidden');

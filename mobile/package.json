@@ -25,5 +25,8 @@
   },
   "allowScripts": {
     "esbuild": true
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

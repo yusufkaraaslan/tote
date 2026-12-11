@@ -140,3 +140,9 @@ Added the official `@capacitor/browser` 8.0.5 plugin, pinned to a Capacitor 8 co
 GitHub withdrew the picomatch advisory on November 18. The full desktop and mobile lockfile audits now report zero findings. The scoped minimatch override still protects the older build-tool consumers. [GitHub advisory](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
 
 Electron 45.4.1 passed the provider fixture for cookie isolation, popup login, per-window downloads and draft preservation. Its dependency health report passes. The Gradle wrapper now pins the 9.9.2 distribution checksum, and the dependency review action pins 5.0.1. These updates landed after the 0.5.8 candidate. [Electron](https://github.com/yusufkaraaslan/tote/pull/54) · [Gradle](https://github.com/yusufkaraaslan/tote/pull/56) · [Dependency review](https://github.com/yusufkaraaslan/tote/pull/55)
+
+## Maintenance review on 2026-12-11
+
+PRs #69–71, #73 and #74 update mobile minimatch, the desktop WebSocket library, Electron, the pinned setup-node action and the Gradle distribution. Each passed dependency review, desktop and Android validation, and preview packaging. [Electron 45.6.1 release notes](https://github.com/electron/electron/releases/tag/v45.6.1)
+
+PR #72 moves the Android runtime and CLI to Capacitor 9.1.1 and both official plugins to 9.0.2. Mobile builds now use Node 24. Capacitor sync manages optional Cordova dependencies, and the app uses the Capacitor 9 AndroidX versions and edge-to-edge activity setup. The app still targets API 36 with a minimum of 33. Raising the target to API 37 requires separate testing of Tailscale discovery and connections under its local-network permission model. Physical phone discovery, voice and file-save acceptance remain pending. [Capacitor 9 migration guide](https://capacitorjs.com/docs/updating/9-0)

@@ -61,6 +61,7 @@
            content instance and never reparented -- moving a pane changes its
            rect, never its parent. Dividers are siblings, rebuilt per layout. -->
       <div id="tiles">
+        <div id="transfer-bar" hidden><span role="status"></span> <button type="button">Cancel</button></div>
         <!-- over a device that dropped: its panes stay, under this -->
         <div id="device-offline" class="hidden"></div>
         <aside id="files-panel" class="panel">
@@ -78,7 +79,6 @@
                expires on a timer, so this can appear mid-session while other
                spaces are busy, and clicking it opens a connect PANE. -->
           <div id="remote-bar" class="remote-bar hidden"></div>
-          <div id="transfer-bar" hidden><span role="status"></span> <button type="button">Cancel</button></div>
           <div id="tree"></div>
           <div id="inbox-note">drops → <b>inbox/&lt;provider&gt;/</b></div>
         </aside>

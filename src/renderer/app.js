@@ -2235,7 +2235,7 @@ function pushTermSize(t, { claim = false } = {}) {
   // Older hosts do not broadcast geometry. Retain their local-fit behavior
   // until both ends are updated, without bypassing queued xterm writes.
   if (!t.sizeSync) t.stream.write({ data: '', cols: size.cols, rows: size.rows });
-  try { tote.ptyResize(t.sid, size.cols, size.rows, claim); } catch {}
+  try { tote.ptyResize(t.sid, size.cols, size.rows, claim, t.deviceKey); } catch {}
 }
 
 function renderTermAccess(t) {
@@ -2336,7 +2336,13 @@ async function renderTermMenu() {
  * stays the agent's decision. */
 const shellEscapePath = (p) => p.replace(/([\s"'`\\$&*()|[\]{}<>;?!#~])/g, '\\$1');
 
-function acceptFileDrop(el, onPaths) {
+function terminalDropPath(path) {
+  if (typeof path !== 'string' || /[\x00-\x1f\x7f-\x9f]/.test(path)) throw Error('Cannot insert a path containing terminal control characters.');
+  if (/^(?:[a-z]:\\|\\\\)/i.test(path)) return "'" + path.replace(/['‘’‚‛]/g, "'$&") + "'";
+  return shellEscapePath(path);
+}
+
+function acceptFileDrop(el, onFiles) {
   el.addEventListener('dragover', (e) => {
     if (![...(e.dataTransfer.types || [])].includes('Files')) return;
     e.preventDefault();
@@ -2352,7 +2358,8 @@ function acceptFileDrop(el, onPaths) {
     if (!files.length) return;
     e.preventDefault();
     e.stopPropagation();
-    onPaths(files.map((f) => tote.filePath(f)).filter(Boolean));
+    const hasFolder = [...(e.dataTransfer.items || [])].some(item => item.webkitGetAsEntry?.()?.isDirectory);
+    onFiles(files, hasFolder);
   });
 }
 
@@ -2489,7 +2496,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   const send = (d) => {
     if (entry.alive && !entry.readOnly && !entry.accessPending) {
       if (!entry.controlsSize) pushTermSize(entry, { claim: true });
-      tote.ptyWrite(sid, d);
+      tote.ptyWrite(sid, d, deviceKey);
     }
   };
   term.onData((d) => {
@@ -2546,13 +2553,29 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     return false;
   });
 
-  // Drag an image onto Claude Code and it arrives as a path it can read. Without
-  // this the drop falls through to Chromium, which navigates the window to the
-  // file instead.
-  acceptFileDrop(pane.el, (paths) => {
-    if (!entry.alive || !paths.length) return;
-    send(paths.map(shellEscapePath).join(' ') + ' ');
+  acceptFileDrop(pane.el, async (files, hasFolder) => {
+    const writable = () => entry.alive && !entry.readOnly && !entry.accessPending && !state.deviceDown &&
+      state.deviceKey === deviceKey && state.workspaces.active === wsId && state.terms.get(sid) === entry &&
+      !pane.el.classList.contains('hidden');
+    if (!writable()) {
+      if (entry.readOnly) toast('Take control of this terminal to drop files.');
+      return;
+    }
+    const ws = activeWorkspace();
     term.focus();
+    try {
+      let paths;
+      if (deviceKey || isRemote(ws)) {
+        if (hasFolder) throw Error('Choose files to copy into the workspace inbox.');
+        const root = isRemote(ws) ? remoteInfo(wsId)?.root : ws.path;
+        paths = await fileTransfers.drop(files, root);
+        if (!paths?.length) return;
+        if (!writable()) { toast('Files saved in the inbox. The original terminal is no longer available for input.'); return; }
+      } else {
+        paths = files.map(f => tote.filePath(f)).filter(Boolean);
+      }
+      if (paths.length) send(paths.map(terminalDropPath).join(' ') + ' ');
+    } catch (error) { toast(error.message, 'error'); }
   });
 
   // Place the pane first so it has real dimensions, then fit synchronously: the

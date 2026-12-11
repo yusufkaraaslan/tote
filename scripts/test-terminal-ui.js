@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('tote',api);
 `);
 const windows = new Map(), errors = [], resizes = [], inputs = [];
 const clipboardWrites = [];
+let peerViewer, holdCommit, releaseCommit;
+const peer = {id:'work', path:path.join(scratch, 'peer workspace')};
+fs.mkdirSync(peer.path);
+const { FileTransfers } = require('../src/host/fileTransfers');
+const transfers = new FileTransfers({space:() => peer, scoped:() => ({
+  backend:() => null, resolveSafe:rel => path.resolve(peer.path, rel),
+})});
 let releaseInitialSessions, initialSessionsRequested = false;
 const initialSessions = new Promise(resolve => { releaseInitialSessions = resolve; });
 const sessions = new Sessions({launch:()=>1,write(){},resize:(_,cols,rows)=>resizes.push([cols,rows]),kill(){}},
@@ -37,12 +44,25 @@ ipcMain.handle('fixture', async (e,name,args) => {
   switch(name) {
     case 'getViewsSnapshot': return {protocol:1,views:{work:{tabs:[],docs:[],activeGroup:'g',groups:[{id:'g',name:'Build',tree:{type:'leaf',id:'term-leaf',kind:'term',ref:'shared'},focus:'term-leaf'}]}},revisions:{}};
     case 'patchViews': return {ok:true,snapshot:{protocol:1,views:Object.fromEntries(args[0].changes.filter(c=>c.value!==null).map(c=>[c.wsId,c.value])),revisions:{}}};
+    case 'deviceCurrent': return id === peerViewer ? {key:'peer', name:'Peer', up:true} : null;
+    case 'transferFile': {
+      assert.equal(args[1], 'peer');
+      if (args[0].op === 'finish' && holdCommit) {
+        const started = holdCommit;
+        holdCommit = null;
+        await new Promise(resolve => { releaseCommit = resolve; started(); });
+      }
+      const result = await transfers.call({viewer:{id}, wsId:'work'}, args[0]);
+      // The first transfer-capable hosts returned only a token and byte count.
+      if (args[0].path === 'inbox/other.pdf') delete result.absolutePath;
+      return result;
+    }
     case 'getSettings': return {setupDone:true};
     case 'writeClipboardText': clipboardWrites.push({ id, text: args[0] }); return true;
     case 'getProviders': case 'getCliProfiles': case 'listApps': case 'tree': case 'devicesOpen': return [];
     case 'deviceSettings': return {keepAwake:false};
     case 'devicesList': return {devices:[],share:{}};
-    case 'listWorkspaces': return {active:'work',list:[{id:'work',name:'Work',path:'/preview'}]};
+    case 'listWorkspaces': return {active:'work',list:[{id:'work',name:'Work',path:id === peerViewer ? peer.path : '/preview'}]};
     case 'getViews': return {work:{tabs:[],docs:[],activeGroup:'g',groups:[{id:'g',name:'Build',tree:{type:'leaf',id:'term-leaf',kind:'term',ref:'shared'},focus:'term-leaf'}]}};
     case 'ptyList':
       if (!initialSessionsRequested) { initialSessionsRequested = true; await initialSessions; }
@@ -50,7 +70,7 @@ ipcMain.handle('fixture', async (e,name,args) => {
     case 'ptyAttach': return sessions.attach(args[0],id,args[1]);
     case 'ptyAccess': return sessions.setAccess(args[0],id,args[1]);
     case 'ptyResize': return sessions.resize(args[0],args[1],args[2],id,args[3]);
-    case 'ptyWrite': inputs.push({id, data:args[1]}); return sessions.write(args[0],args[1],id);
+    case 'ptyWrite': inputs.push({id, data:args[1], device:args[2]}); return sessions.write(args[0],args[1],id);
     case 'ptyAvailable': return {ok:true};
     default: return null;
   }
@@ -246,6 +266,60 @@ app.whenReady().then(async()=>{
     await clickItem('Copy');
     await pause(50);
     assert.deepEqual(clipboardWrites[1], { id: String(b.webContents.id), text:'Next' });
+    // A viewer connected to a peer drops real File objects through Chromium.
+    // Hold publication across a device switch to catch late terminal writes.
+    const peerWindow = new BrowserWindow({show:false, webPreferences:{preload, contextIsolation:true, backgroundThrottling:false}});
+    peerViewer = String(peerWindow.webContents.id);
+    windows.set(peerViewer, peerWindow);
+    await peerWindow.loadFile(path.join(root,'src/renderer/index.html'));
+    await run(peerWindow, 'viewerReady');
+    const peerRun = code => run(peerWindow, code);
+    async function until(check) {
+      const deadline = Date.now() + 5000;
+      while (!await check()) {
+        if (Date.now() > deadline) throw Error('Timed out waiting for terminal drop');
+        await pause(20);
+      }
+    }
+    await until(() => peerRun("state.terms.get('shared')?.alive"));
+    const drop = names => peerRun(`(() => {
+      const dt = new DataTransfer();
+      for (const name of ${JSON.stringify(names)}) dt.items.add(new File([new Uint8Array([0,128,255])], name));
+      state.terms.get('shared').pane.el.dispatchEvent(new DragEvent('drop', {dataTransfer:dt, bubbles:true, cancelable:true}));
+    })()`);
+    const pasteEvents = () => inputs.filter(p => p.id === peerViewer && p.data.includes('inbox'));
+    const inbox = path.join(peer.path,'inbox');
+    fs.mkdirSync(inbox);
+    fs.writeFileSync(path.join(inbox,'my image.png'),'original');
+    await drop(['my image.png','other.pdf']);
+    await until(() => pasteEvents().length === 1);
+    const copied = fs.readdirSync(inbox).find(name => /^my image \([a-f0-9]{8}\)\.png$/.test(name));
+    assert(copied);
+    assert.equal(fs.readFileSync(path.join(inbox,'my image.png'),'utf8'),'original');
+    assert.deepEqual(fs.readFileSync(path.join(inbox,copied)),Buffer.from([0,128,255]));
+    const filenames = [path.join(inbox,copied), path.join(inbox,'other.pdf')];
+    const expectedPaths = filenames.map(p => process.platform === 'win32'
+      ? "'" + p.replaceAll("'", "''") + "'" : p.replace(/[ ()]/g, '\\$&')).join(' ') + ' ';
+    assert.deepEqual(pasteEvents()[0],{id:peerViewer, device:'peer', data:expectedPaths});
+    assert(!/[\r\n]/.test(expectedPaths));
+    await drop(['before-error.pdf','invalid\\name.bin']);
+    await until(() => peerRun("document.querySelector('#toasts').textContent.includes('Invalid file name')"));
+    assert.equal(pasteEvents().length,1,'a failed batch inserts no paths');
+    await peerRun("setTermAccess(state.terms.get('shared'), 'observe')");
+    await drop(['observe.png']);
+    await until(() => peerRun("document.querySelector('#toasts').textContent.includes('Take control of this terminal to drop files')"));
+    assert(!fs.existsSync(path.join(inbox,'observe.png')));
+    await peerRun("setTermAccess(state.terms.get('shared'), 'control')");
+    const pending = new Promise(resolve => { holdCommit = resolve; });
+    await drop(['last.png']);
+    await pending;
+    await peerRun("state.deviceKey = ''");
+    releaseCommit();
+    await until(() => peerRun("document.querySelector('#toasts').textContent.includes('no longer available for input')"));
+    assert(fs.existsSync(path.join(inbox,'last.png')));
+    assert.equal(pasteEvents().length,1,'switching devices while saving cannot redirect input');
+    windows.delete(peerViewer);
+    peerWindow.destroy();
     sessions.onData('shared','\x1b[?1049l\r\nFINAL_FIRST');
     sessions.onData('shared','\r\nFINAL_SECOND');
     sessions.onExit('shared',0);

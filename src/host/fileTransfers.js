@@ -111,7 +111,7 @@ class FileTransfers {
   }
   async cleanup(job) {
     this.active.delete(job.viewer); clearTimeout(job.timer);
-    try { await job.files.close(); } catch { /* The mount or SSH link may already be gone. */ }
+    try { await job.files?.close(); } catch { /* The mount or SSH link may already be gone. */ }
   }
   async call(ctx, req) {
     const viewer = ctx.viewer.id;
@@ -121,11 +121,7 @@ class FileTransfers {
       if (job) throw Error('Another file transfer is active');
       const space = this.workspace.space(req.wsId);
       if (!space || ctx.wsId !== req.wsId) throw Error('Selected workspace changed');
-      const ws = this.workspace.scoped(space.id), rel = relative(req.path);
-      const name = path.posix.basename(rel), folder = rel.includes('/') ? path.posix.dirname(rel) : '';
-      const token = randomUUID(), backend = ws.backend();
-      job = { viewer, token, direction:req.op, space, offset:0, size:0,
-        files:backend ? sshFiles(backend,folder,name,token) : localFiles(ws,folder,name,token) };
+      job = {viewer, token:randomUUID(), direction:req.op, space, offset:0, size:0};
       this.active.set(viewer, job);
     } else if (!job || job.token !== req.token || job.closed) throw Error('Transfer expired or connection changed');
     if (job.busy) throw Error('A transfer operation is already in progress');
@@ -135,9 +131,21 @@ class FileTransfers {
       const current = this.workspace.space(job.space.id);
       if (!current || current.path !== job.space.path || current.host !== job.space.host) throw Error('Workspace folder changed');
       if (start) {
-        if (req.op === 'upload') { job.size = checkedSize(req.size); await job.files.openUpload(); }
+        if (req.op === 'upload') job.size = checkedSize(req.size);
+        const ws = this.workspace.scoped(current.id), rel = relative(req.path);
+        const name = path.posix.basename(rel), folder = rel.includes('/') ? path.posix.dirname(rel) : '';
+        const backend = ws.backend();
+        let absolutePath;
+        if (req.inboxDrop) {
+          if (folder !== 'inbox' || req.op !== 'upload') throw Error('Drop files into the workspace inbox');
+          if (backend) await backend.conn.run(S.mkdirpCommand(backend.resolveSafe(folder)), {retry:false});
+          else fs.mkdirSync(ws.resolveSafe(folder), {recursive:true});
+          absolutePath = (backend || ws).resolveSafe(rel);
+        }
+        job.files = backend ? sshFiles(backend,folder,name,job.token) : localFiles(ws,folder,name,job.token);
+        if (req.op === 'upload') await job.files.openUpload();
         else job.size = await job.files.openDownload();
-        return {token:job.token,size:job.size};
+        return {token:job.token,size:job.size, ...(absolutePath && {absolutePath})};
       }
       if (req.op === 'abort') { job.closed = true; return; }
       if (req.offset !== job.offset) throw Error('Unexpected transfer offset');

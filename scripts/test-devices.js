@@ -706,6 +706,12 @@ describe('transfers', () => {
     h.host.addViewer({id:'v',send(){}});
     const call = req => h.host.call('workspace:transfer','v',[req]);
     try {
+      fs.rmdirSync(path.join(root, 'inbox'));
+      const drop = await call({op:'upload', wsId:'a', path:'inbox/picture.png', size:0, inboxDrop:true});
+      assert.equal(drop.absolutePath, path.join(root, 'inbox', 'picture.png'));
+      await call({op:'finish', token:drop.token, offset:0});
+      assert.equal(fs.statSync(drop.absolutePath).size, 0);
+
       const rel = "subdir/recording '1'.bin";
       fs.mkdirSync(path.join(root,'subdir'));
       const base = {wsId:'a',path:rel,size:2};

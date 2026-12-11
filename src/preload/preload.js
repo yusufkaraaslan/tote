@@ -122,8 +122,8 @@ contextBridge.exposeInMainWorld('tote', {
   ptyAccess: (id, mode, key) => ipcRenderer.invoke('pty:access', { id, mode }, key),
   ptyDetach: (id) => ipcRenderer.send('pty:detach', { id }),
   ackDeviceOutput: (key, id) => ipcRenderer.send('devices:outputAck', key, id),
-  ptyWrite: (id, data) => ipcRenderer.send('pty:write', { id, data }),
-  ptyResize: (id, cols, rows, claim = true) => ipcRenderer.send('pty:resize', { id, cols, rows, claim }),
+  ptyWrite: (id, data, ...device) => ipcRenderer.send('pty:write', { id, data }, ...device),
+  ptyResize: (id, cols, rows, claim = true, ...device) => ipcRenderer.send('pty:resize', { id, cols, rows, claim }, ...device),
   ptyKill: (id) => ipcRenderer.send('pty:kill', { id }),
   checkCommand: (cmd) => ipcRenderer.invoke('cli:check', cmd),
 

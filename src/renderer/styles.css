@@ -957,7 +957,11 @@ body.sidebar-collapsed .ws-right #btn-settings { justify-content: center; paddin
 #diagnostics-summary table { width: 100%; border-collapse: collapse; margin: 12px 0; }
 #diagnostics-summary td { padding: 5px 10px 5px 0; }
 
-#transfer-bar { padding: 5px 8px; font-size: 12px; overflow-wrap: anywhere; }
+#transfer-bar {
+  position: absolute; top: 8px; right: 8px; left: auto; z-index: 39;
+  max-width: calc(100% - 16px); padding: 5px 8px; overflow-wrap: anywhere;
+  background: var(--bg-raise); border: 1px solid var(--accent-dim);
+}
 
 .tree-download { margin-left:auto; flex:none; font:inherit; color:var(--fg-faint); background:transparent; border:0; padding:0 5px; cursor:pointer; }
 .tree-download:hover, .tree-download:focus-visible { color:var(--fg); }

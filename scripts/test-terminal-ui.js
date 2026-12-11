@@ -18,6 +18,7 @@ api.onPtyExit = cb => ipcRenderer.on('pty:exit', (_e,p) => cb(p.id,p.exitCode));
 contextBridge.exposeInMainWorld('tote',api);
 `);
 const windows = new Map(), errors = [], resizes = [], inputs = [];
+const clipboardWrites = [];
 let releaseInitialSessions, initialSessionsRequested = false;
 const initialSessions = new Promise(resolve => { releaseInitialSessions = resolve; });
 const sessions = new Sessions({launch:()=>1,write(){},resize:(_,cols,rows)=>resizes.push([cols,rows]),kill(){}},
@@ -37,6 +38,7 @@ ipcMain.handle('fixture', async (e,name,args) => {
     case 'getViewsSnapshot': return {protocol:1,views:{work:{tabs:[],docs:[],activeGroup:'g',groups:[{id:'g',name:'Build',tree:{type:'leaf',id:'term-leaf',kind:'term',ref:'shared'},focus:'term-leaf'}]}},revisions:{}};
     case 'patchViews': return {ok:true,snapshot:{protocol:1,views:Object.fromEntries(args[0].changes.filter(c=>c.value!==null).map(c=>[c.wsId,c.value])),revisions:{}}};
     case 'getSettings': return {setupDone:true};
+    case 'writeClipboardText': clipboardWrites.push({ id, text: args[0] }); return true;
     case 'getProviders': case 'getCliProfiles': case 'listApps': case 'tree': case 'devicesOpen': return [];
     case 'deviceSettings': return {keepAwake:false};
     case 'devicesList': return {devices:[],share:{}};
@@ -206,6 +208,44 @@ app.whenReady().then(async()=>{
     await chooseAccess(a, 'Take control');
     await settled();
     assert(await run(b, "state.terms.get('shared').accessButton.textContent.includes('elsewhere')"));
+    // A full-screen agent owns mouse dragging. The observing viewer can
+    // still select a passage locally, even while the host redraws the grid.
+    sessions.onData('shared', '\x1b[?1002h\x1b[2J\x1b[HCopy this server output');
+    await settled();
+    const openTerminalMenu = async () => {
+      b.focus();
+      const point = await run(b, `(()=>{const r=state.terms.get('shared').term.element
+        .querySelector('.xterm-screen').getBoundingClientRect();return {x:Math.ceil(r.x)+5,y:Math.ceil(r.y)+5};})()`);
+      for (const type of ['mouseDown','mouseUp']) {
+        b.webContents.sendInputEvent({ type, button:'right', clickCount:1, ...point });
+      }
+      await pause(50);
+      assert(await run(b, "!document.querySelector('#context-menu').classList.contains('hidden')"));
+    };
+    const clickItem = label => run(b, `[...document.querySelectorAll('#context-menu .ctx-item')]
+      .find(el => el.textContent === ${JSON.stringify(label)}).click()`);
+    await openTerminalMenu();
+    await clickItem('Copy text…');
+    assert(await run(b, "document.querySelector('#terminal-copy').open"));
+    const original = await run(b, "document.querySelector('#terminal-copy-text').value");
+    assert(original.includes('Copy this server output'));
+    sessions.onData('shared', '\x1b[2J\x1b[HNext frame');
+    await settled();
+    assert.equal(await run(b, "document.querySelector('#terminal-copy-text').value"),original);
+    await run(b, `(()=>{const f=document.querySelector('#terminal-copy-text'), i=f.value.indexOf('server output');
+      f.setSelectionRange(i,i+'server output'.length);})()`);
+    await pause(50);
+    await run(b, "document.querySelector('#terminal-copy-submit').click()");
+    await pause(50);
+    assert.deepEqual(clipboardWrites, [{ id: String(b.webContents.id), text:'server output' }]);
+    assert.equal(await run(b, "document.querySelector('#terminal-copy').open"),false);
+    // A menu opened on an existing selection copies exactly that selection.
+    await run(b, "state.terms.get('shared').term.select(0,0,4)");
+    await openTerminalMenu();
+    await run(b, "state.terms.get('shared').term.clearSelection()");
+    await clickItem('Copy');
+    await pause(50);
+    assert.deepEqual(clipboardWrites[1], { id: String(b.webContents.id), text:'Next' });
     sessions.onData('shared','\x1b[?1049l\r\nFINAL_FIRST');
     sessions.onData('shared','\r\nFINAL_SECOND');
     sessions.onExit('shared',0);

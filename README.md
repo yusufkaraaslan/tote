@@ -101,7 +101,10 @@ what is included in the downloadable version.
   their original environment; updating the background host takes effect for new
   terminals after the old host is stopped when its sessions are finished.
 - Drop a file onto a terminal to insert its shell-escaped path for you to review and
-  send. Terminal context menus support Copy/Paste; plain Ctrl+C still interrupts.
+  send. Right-click highlighted output and choose **Copy**. If an app captures
+  the mouse, right-click the terminal or its title and choose **Copy text…** to
+  select from a snapshot. The copy goes to the viewing computer. Plain Ctrl+C
+  still interrupts.
 - Add providers, CLI profiles and native apps in Settings. Defaults live in
   [`config/`](config/); runtime configuration is plain JSON, accessible through
   **Settings → About → open config folder**.

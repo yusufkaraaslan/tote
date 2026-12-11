@@ -253,6 +253,18 @@
     </section>
   </div>
 
+  <dialog id="terminal-copy" aria-labelledby="terminal-copy-title">
+    <div class="modal-card">
+      <label id="terminal-copy-title" class="modal-title" for="terminal-copy-text">Select terminal text to copy</label>
+      <textarea id="terminal-copy-text" readonly spellcheck="false" placeholder="No terminal text to copy"></textarea>
+      <span id="terminal-copy-error" role="alert" hidden></span>
+      <div class="modal-actions">
+        <button id="terminal-copy-close">Close</button>
+        <button id="terminal-copy-submit" class="primary">Copy selection</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- generic input prompt (Electron has no window.prompt) -->
   <div id="input-modal" class="modal hidden">
     <div class="modal-card input-card">

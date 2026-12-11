@@ -1,9 +1,21 @@
 // Clipboard gestures belong to the viewer, even for a remote PTY. Always use
 // xterm.paste so bracketed paste and newline handling remain xterm's business.
 (function (root) {
+  function bufferText(buffer) {
+    const lines = [];
+    for (let i = 0; i < buffer.length; i++) {
+      const line = buffer.getLine(i);
+      if (!line) continue;
+      const text = line.translateToString(true);
+      if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
+      else lines.push(text);
+    }
+    while (lines.length && lines[lines.length - 1] === '') lines.pop();
+    return lines.join('\n');
+  }
+
   function create(term, clipboard, { mac = false, onError = () => {} } = {}) {
-    const copy = () => {
-      const text = term.getSelection();
+    const copy = (text = term.getSelection()) => {
       if (text) return Promise.resolve(clipboard.writeText(text)).catch(onError);
     };
     const paste = () => Promise.resolve(clipboard.readText()).then((text) => {
@@ -23,6 +35,7 @@
     };
     return { copy, paste, key };
   }
-  if (typeof module === 'object' && module.exports) module.exports = { create };
-  else root.TermClipboard = { create };
+  const api = { create, bufferText };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.TermClipboard = api;
 })(typeof window === 'object' ? window : globalThis);

@@ -2385,6 +2385,35 @@ const XTERM_THEME = {
   brightWhite: '#efeee8',
 };
 
+function selectTerminalText(term) {
+  const dialog = $('#terminal-copy'), field = $('#terminal-copy-text');
+  field.value = window.TermClipboard.bufferText(term.buffer.active);
+  $('#terminal-copy-error').hidden = true;
+  $('#terminal-copy-submit').disabled = true;
+  dialog.showModal();
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+  field.scrollTop = field.scrollHeight;
+}
+$('#terminal-copy-text').onselect = () => {
+  const field = $('#terminal-copy-text');
+  $('#terminal-copy-submit').disabled = field.selectionStart === field.selectionEnd;
+};
+$('#terminal-copy-submit').onclick = async () => {
+  const field = $('#terminal-copy-text');
+  const text = field.value.slice(field.selectionStart, field.selectionEnd);
+  if (!text) return;
+  try { await tote.writeClipboardText(text); $('#terminal-copy').close(); }
+  catch (e) {
+    const error = $('#terminal-copy-error');
+    error.textContent = e.message;
+    error.hidden = false;
+  }
+};
+$('#terminal-copy-close').onclick = () => $('#terminal-copy').close();
+$('#terminal-copy').onclose = () => { $('#terminal-copy-text').value = ''; };
+$('#terminal-copy').onkeydown = e => e.stopPropagation();
+
 // A terminal pane, up to the point where something has to be attached to it.
 // Two things use this: an agent terminal, and a remote space's connect session
 // -- which is a pane rather than a modal precisely because re-authenticating is
@@ -2421,7 +2450,9 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     e.stopPropagation();
     const menu = $('#context-menu');
     menu.replaceChildren();
-    if (term.hasSelection()) menu.appendChild(ctxItem('Copy', clip.copy));
+    const selected = term.getSelection();
+    if (selected) menu.appendChild(ctxItem('Copy', () => clip.copy(selected)));
+    else menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(term)));
     menu.appendChild(ctxItem('Paste', clip.paste));
     menu.appendChild(ctxItem('Select all', () => term.selectAll()));
     menu.classList.remove('hidden');
@@ -3260,6 +3291,7 @@ function paneMenu(e, leafId) {
   menu.innerHTML = '';
   const lf = T.findLeaf(tiles().tree, leafId);
   const t = lf?.kind === 'term' && state.terms.get(lf.ref);
+  if (t) menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(t.term)));
   const accessAction = (label, mode) => {
     const button = document.createElement('button');
     button.className = 'ctx-item';

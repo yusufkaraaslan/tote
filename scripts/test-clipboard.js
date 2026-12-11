@@ -1,8 +1,14 @@
 const assert = require('node:assert/strict');
-const { create } = require('../src/renderer/termclipboard');
+const { create, bufferText } = require('../src/renderer/termclipboard');
 const { editMenu } = require('../src/main/editMenu');
 
 async function run() {
+  const { Terminal } = require('@xterm/headless');
+  const screen = new Terminal({cols: 6, rows: 5, allowProposedApi: true});
+  await new Promise(done => screen.write('abcde \x1b[31m界\x1b[0m\r\n\r\nnext', done));
+  assert.equal(bufferText(screen.buffer.active), 'abcde 界\n\nnext',
+    'copy joins wrapped rows, preserves blank lines and omits ANSI styling');
+  screen.dispose();
   let copied, pasted, focused = 0, prevented = 0;
   const text = 'first\nsecond\n';
   const term = { getSelection: () => 'selected output', paste: (s) => { pasted = s; }, focus: () => focused++ };

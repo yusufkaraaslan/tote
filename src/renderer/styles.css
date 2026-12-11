@@ -715,6 +715,9 @@ webview.provider-view {
 .modal-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .input-card { width: 380px; }
 #input-field { width: 100%; }
+#terminal-copy { width: min(76ch, 90vw); border: 0; padding: 0; color: var(--fg); background: transparent; }
+#terminal-copy::backdrop { background: rgba(4, 4, 4, 0.72); }
+#terminal-copy-text { height: min(48vh, 32em); resize: none; font-family: monospace; user-select: text; }
 
 /* ---------- context menu ---------- */
 #context-menu {

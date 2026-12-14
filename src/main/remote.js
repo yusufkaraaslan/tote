@@ -349,6 +349,11 @@ class RemoteFs {
     }));
   }
 
+  async listDirectory(rel) {
+    const dir = this.resolveSafe(rel);
+    return S.parseDirectory(await this.conn.text(S.directoryCommand(this.conn.root, dir)));
+  }
+
   // One line back however big the project is: the change probe that stands in
   // for chokidar, which cannot watch another machine.
   async fingerprint(depth = TREE_DEPTH) {

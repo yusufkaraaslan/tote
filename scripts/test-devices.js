@@ -618,6 +618,81 @@ describe('the wire', () => {
 /* ----- phase 4: transfers, login pages, typed paths, keep-awake ----- */
 
 describe('transfers', () => {
+  test('a phone browses one complete folder at a time, including deep and generated files', async () => {
+    const w = await wire();
+    const list = (directory, options = {}) => w.client.call('workspace:tree', [{wsId:'a',directory,...options}]);
+    try {
+      await w.client.connect();
+      const root = path.join(w.h.tmp,'one');
+      const deep = 'dist/Builds/android/one/two/three/four/five';
+      const dir = path.join(root,deep);
+      fs.mkdirSync(dir,{recursive:true});
+      fs.mkdirSync(path.join(dir,'.godot'));
+      fs.writeFileSync(path.join(dir,'game.apk'),'apk');
+      fs.writeFileSync(path.join(dir,'.tote-transfer-12345678-1234-1234-1234-123456789abc'),'stage');
+      const original = await w.client.call('workspace:tree', []);
+      assert(!original.some(n => n.name === 'dist'), 'the desktop tree still prunes generated output');
+      const first = await list('');
+      assert.deepStrictEqual(first.entries.find(n => n.name === 'dist'), {name:'dist',type:'dir'});
+      assert.deepStrictEqual((await list(deep)).entries, [{name:'.godot',type:'dir'},{name:'game.apk',type:'file'}]);
+      assert.deepStrictEqual((await list(deep,{foldersOnly:true})).entries, [{name:'.godot',type:'dir'}]);
+      assert.deepStrictEqual((await list(deep+'/.godot')).entries, []);
+      for (const bad of ['../two', '/tmp', 'a/../b', 'C:/Other', 'x\\y', null]) {
+        await assert.rejects(list(bad), /Invalid workspace path/);
+      }
+      if (process.platform !== 'win32') {
+        fs.symlinkSync(path.join(w.h.tmp,'two'),path.join(root,'linked'));
+        assert(!(await list('')).entries.some(n => n.name === 'linked'));
+        await assert.rejects(list('linked'), /escapes/);
+      }
+      await w.client.call('workspaces:setActive',['b']);
+      await assert.rejects(list(''), /workspace changed/i);
+    } finally { await w.done(); }
+  });
+
+  test('directory pages are bounded, complete and detect a changed listing', async () => {
+    const h = hostHarness();
+    h.host.addViewer({id:'v',send(){}});
+    const list = cursor => h.host.call('workspace:tree','v',[{wsId:'a',directory:'big',cursor}]);
+    try {
+      const dir = path.join(h.tmp,'one','big');
+      fs.mkdirSync(dir);
+      const names = Array.from({length:520},(_,i) => 'asset-'+String(i).padStart(3,'0')+'.jpg');
+      for (const name of names) fs.writeFileSync(path.join(dir,name),'');
+      const page = await list();
+      assert(page.entries.length <= 256 && page.next);
+      const all = [...page.entries];
+      let cursor = page.next;
+      while (cursor) {
+        const more = await list(cursor);
+        all.push(...more.entries); cursor = more.next;
+      }
+      assert.deepStrictEqual(all.map(n => n.name), names);
+      await assert.rejects(list({offset:-1}), /Invalid/);
+      fs.writeFileSync(path.join(dir,'another'),'');
+      await assert.rejects(list(page.next), /changed/i);
+    } finally { h.cleanup(); }
+  });
+
+  test('SSH folder listings handle quoted names, stay inside the root and do not recurse', async () => {
+    if (process.platform === 'win32') return;
+    const h = hostHarness(), {RemoteFs} = require('../src/main/remote');
+    const root = path.join(h.tmp,'one'), directory = "Build's $(ignored)";
+    const conn = {root,text:async command => execFileSync('sh',['-c',command],{encoding:'utf8',stdio:'pipe'})};
+    const ws = h.wm.scoped('a');
+    ws.backend = () => new RemoteFs(conn,{});
+    try {
+      const dir = path.join(root,directory);
+      fs.mkdirSync(path.join(dir,'dist'),{recursive:true});
+      fs.writeFileSync(path.join(dir,'dist','sub'),'');
+      fs.writeFileSync(path.join(dir,"a 'build'.apk"),'');
+      fs.symlinkSync(path.join(h.tmp,'two'),path.join(dir,'link'));
+      assert.deepStrictEqual((await ws.listDirectory({directory})).entries,
+        [{name:'dist',type:'dir'},{name:"a 'build'.apk",type:'file'}]);
+      await assert.rejects(ws.listDirectory({directory:directory+'/link'}), /escapes/);
+    } finally { h.cleanup(); }
+  });
+
   test('binary transfers round-trip over the device socket and stay in the chosen folder', async () => {
     const w = await wire();
     const { chunkBytes } = require('../src/shared/fileTransfer');

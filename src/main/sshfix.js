@@ -186,10 +186,32 @@ function statCommand(abs) {
 
 // Work from the physical destination directory. An intermediate symlink must
 // not turn a relative transfer path into a write outside the workspace.
-function transferCommands(root, dir, name, token, chunkBytes) {
-  const cd = `cd -P ${shq(root)} && root=$(pwd -P) && cd -P ${shq(dir)} || exit 1
+function workspaceDirectory(root, dir) {
+  return `cd -P ${shq(root)} && root=$(pwd -P) && cd -P ${shq(dir)} || exit 1
 case "$(pwd -P)/" in "\${root%/}/"*) ;; *) echo 'Folder escapes workspace' >&2; exit 1;; esac
 `;
+}
+
+// The two NUL-delimited sections keep spaces, quotes and newlines in filenames
+// unambiguous on both BSD and GNU find. Never follow links or walk descendants.
+function directoryCommand(root, dir) {
+  return workspaceDirectory(root, dir) +
+    "find . -mindepth 1 -maxdepth 1 -type d -print0 && printf '\\0' && find . -mindepth 1 -maxdepth 1 -type f -print0";
+}
+
+function parseDirectory(out) {
+  const parts = out.split('\0');
+  const boundary = parts.indexOf('');
+  if (boundary < 0 || parts.pop() !== '' || boundary >= parts.length) throw Error('Incomplete folder listing');
+  return parts.flatMap((entry, index) => {
+    if (index === boundary) return [];
+    if (!entry.startsWith('./') || entry.indexOf('/', 2) !== -1) throw Error('Invalid folder listing');
+    return [{name:entry.slice(2),type:index < boundary ? 'dir' : 'file'}];
+  });
+}
+
+function transferCommands(root, dir, name, token, chunkBytes) {
+  const cd = workspaceDirectory(root, dir);
   const file = shq('./' + name), stage = shq('./.tote-transfer-' + token);
   const temp = shq('./.tote-transfer-' + token + '/' + name);
   const regular = `[ ! -L ${stage} ] && [ -f ${temp} ] && [ ! -L ${temp} ]`;
@@ -479,7 +501,7 @@ module.exports = {
   stripAnsi, shq, shqPath, remoteResolve,
   connectArgs, silentConnectArgs, probeScript, runArgs, termArgs, checkArgs, exitArgs,
   termCommand, treeCommand, fingerprintCommand, parseProbe, buildTree, parseStat,
-  statCommand, transferCommands, catCommand, writeCommand, createFileCommand, mkdirCommand,
+  statCommand, directoryCommand, parseDirectory, transferCommands, catCommand, writeCommand, createFileCommand, mkdirCommand,
   renameCommand, trashCommand, mkdirpCommand, freeName, posixDir, posixBase,
   authUrl, hostKeyPrompt, hostKeyChanged, socketDead, denied, unreachable, loggedOut,
   classify, explain, describe, noSuchUser, unknownHost, needsHuman,

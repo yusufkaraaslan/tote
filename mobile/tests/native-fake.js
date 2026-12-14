@@ -66,7 +66,29 @@ export function socketFactory(url){
         else r=true;
         break;
       }
-      case 'workspace:tree':r=[{type:'file',name:'notes.md',path:'notes.md'}];break;
+      case 'workspace:tree': {
+        const {directory,foldersOnly,cursor}=m.a[0];
+        if (state.legacyTree) {
+          r=[{type:'file',name:'notes.md',path:'notes.md'}, {type:'dir',name:'Builds',path:'Builds',children:[]}];
+          break;
+        }
+        if (directory === 'Waiting' && state.holdFolder) {
+          state.finishFolder=()=>emit({t:'ret',id:m.id,ok:true,r:{entries:[{type:'file',name:'late.txt'}]}});
+          return;
+        }
+        const dir=name=>({type:'dir',name}), file=name=>({type:'file',name});
+        const deep='Builds/Android/dist/one/two/three/four/five';
+        let entries=[];
+        if (!directory) entries=[dir('Builds'),dir('Waiting'),file('notes.md'),...Array.from({length:30},(_,i)=>file('file-'+i+'.dat'))];
+        else if (directory==='Builds/Android') entries=[dir('dist'),dir('empty'),file('.hidden')];
+        else if (deep.startsWith(directory+'/')) entries=[dir(deep.slice(directory.length+1).split('/')[0])];
+        else if (directory===deep) entries=[file('a'.repeat(90)+'.apk')];
+        if (foldersOnly) entries=entries.filter(n=>n.type==='dir');
+        if (directory === 'Waiting' && !foldersOnly) {
+          r=cursor ? {entries:[file('page-2.md')]} : {entries:[file('page-1.md')],next:{offset:1,revision:'same'}};
+        } else r={entries};
+        break;
+      }
       case 'workspace:readDoc':r={kind:'text',text:'# Notes\n<script>untrusted</script>'};break;
       case 'config:getCliProfiles':r=[{id:'shell',name:'Shell'}];break;
       case 'pty:spawn':sessions.push({id:m.a[0].sid,wsId:state.ws,title:'Shell',alive:true,cols:80,rows:24});r={id:m.a[0].sid};break;

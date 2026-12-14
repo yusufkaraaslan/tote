@@ -27,6 +27,7 @@ public class ToteFilesPlugin extends Plugin {
     private long size;
     private long offset;
     private boolean saving;
+    private FolderArchive archive;
 
     @Override public void load() {
         // A process death can leave a private partial download behind.
@@ -35,6 +36,10 @@ public class ToteFilesPlugin extends Plugin {
     }
     private File directory() { return new File(getContext().getCacheDir(), "file-transfers"); }
     private synchronized void clear() {
+        if (archive != null) {
+            try { archive.close(); } catch (IOException ignored) {}
+            archive = null;
+        }
         if (staged != null) staged.delete();
         staged = null; token = null; saving = false;
     }
@@ -52,6 +57,7 @@ public class ToteFilesPlugin extends Plugin {
                 File dir = directory();
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
                 staged = File.createTempFile("download-", ".part", dir);
+                if (call.getBoolean("archive", false)) archive = new FolderArchive(new FileOutputStream(staged));
                 token = UUID.randomUUID().toString(); name = filename; size = length; offset = 0;
                 JSObject result = new JSObject(); result.put("id", token); call.resolve(result);
             } catch (IOException error) { clear(); call.reject("Could not stage the download on this phone"); }
@@ -60,10 +66,19 @@ public class ToteFilesPlugin extends Plugin {
         if (token == null || !token.equals(call.getString("id")) || saving) { call.reject("Unknown or busy download"); return; }
         try {
             if ("abort".equals(op)) { clear(); call.resolve(); return; }
+            if ("entry".equals(op) && archive != null && offset == size) {
+                size = call.getData().optLong("size", -1L);
+                archive.entry(call.getString("path"), call.getBoolean("directory", false), size);
+                offset = 0;
+                call.resolve(); return;
+            }
             if ("finish".equals(op) && offset == size) {
+                boolean zipped = archive != null;
+                if (zipped) { archive.finish(); archive = null; }
                 saving = true;
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType("application/octet-stream");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType(zipped ? "application/zip" : "application/octet-stream");
                 intent.putExtra(Intent.EXTRA_TITLE, name);
                 startActivityForResult(call, intent, "destinationChosen");
                 return;
@@ -74,7 +89,8 @@ public class ToteFilesPlugin extends Plugin {
                 b64.length() != 4 * ((length + 2) / 3)) throw new IOException();
             byte[] data = Base64.decode(b64, Base64.DEFAULT);
             if (data.length != length) throw new IOException();
-            try (FileOutputStream stream = new FileOutputStream(staged, true)) { stream.write(data); }
+            if (archive != null) archive.write(data);
+            else try (FileOutputStream stream = new FileOutputStream(staged, true)) { stream.write(data); }
             offset += length; call.resolve();
         } catch (Exception error) { clear(); call.reject("Could not write the download on this phone"); }
     }

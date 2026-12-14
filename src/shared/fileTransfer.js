@@ -2,6 +2,12 @@
 (function (root) {
   const chunkBytes = 256 * 1024, maxBytes = 2 * 1024 ** 3;
 
+  function relative(input) {
+    if (typeof input !== 'string' || input.length > 4096 || input.split('/').some(part =>
+      !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part) || /^[A-Za-z]:/.test(part))) throw Error('Invalid workspace path');
+    return input;
+  }
+
   function encode(blob) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -77,7 +83,7 @@
           if (file.size > maxBytes) throw Error('Maximum transfer size is 2 GiB per file');
           if (inboxDrop) paths.push(await uploadDrop(call, job, context, file, destination));
           else await uploadOne(call, job, context, file, folder ? folder + '/' + file.name : file.name, destination);
-          refresh(context);
+          refresh(context, folder);
         }
         check(job);
         notify('Uploaded to ' + destination);
@@ -93,33 +99,57 @@
       };
       picker.click();
     }
-    function download(path) {
-      const context = scope(), name = path.split('/').pop();
+    // Android can supply an async walk for a ZIP. Read each member through
+    // the normal, workspace-bound transfer on the same socket as a single file.
+    function download(path, archive) {
+      const context = scope(), name = path.split('/').pop() + (archive ? '.zip' : '');
       return run(context, async (call, job) => {
         status('Opening ' + name, true);
-        const {token,size} = await call({op:'download',wsId:context.wsId,path});
-        let sink;
-        try {
-          if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes) throw Error('Invalid download size');
-          check(job);
-          const result = await save({op:'open',name,size});
+        let sink, total = 0;
+        async function open(size) {
+          const result = await save({op:'open',name,size,...(archive && {archive:true})});
           if (!result?.id) throw Error('Download canceled');
           sink = result.id;
-          for (let offset = 0; offset < size; offset += chunkBytes) {
-            progress(job, 'Downloading', name, size, offset, context.label);
-            const b64 = await call({op:'read',token,offset});
+        }
+        async function readOne(file, member) {
+          const {token,size} = await call({op:'download',wsId:context.wsId,path:file});
+          try {
+            if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes) throw Error('Invalid download size');
+            total += size;
+            if (total > maxBytes) throw Error('A folder download can contain up to 2 GiB of files.');
             check(job);
-            await save({op:'write',id:sink,offset,b64});
+            if (archive) await save({op:'entry',id:sink,path:member,size});
+            else await open(size);
+            for (let offset = 0; offset < size; offset += chunkBytes) {
+              progress(job, 'Downloading', member || name, size, offset, archive ? name : context.label);
+              const b64 = await call({op:'read',token,offset});
+              check(job);
+              await save({op:'write',id:sink,offset,b64});
+            }
+            check(job);
+            await call({op:'finish',token,offset:size});
+          } catch (error) {
+            await call({op:'abort',token}).catch(() => {});
+            throw error;
           }
-          check(job);
-          await call({op:'finish',token,offset:size});
+        }
+        try {
+          if (archive) {
+            await open(0);
+            for await (const entry of archive) {
+              check(job);
+              if (entry.type === 'dir') {
+                status('Adding ' + entry.name + ' to ' + name, true);
+                await save({op:'entry',id:sink,path:entry.name,directory:true,size:0});
+              } else await readOne(entry.path, entry.name);
+            }
+          } else await readOne(path);
           check(job); status('Saving ' + name);
           const saved = await save({op:'finish',id:sink});
           sink = null;
           notify(saved.saved ? 'Saved ' + name : 'Download canceled');
         } catch (error) {
           if (sink) await save({op:'abort',id:sink}).catch(() => {});
-          await call({op:'abort',token}).catch(() => {});
           throw error;
         }
       });
@@ -130,7 +160,7 @@
     return {pick,download,cancel,drop};
   }
 
-  const api = {chunkBytes,maxBytes,actions};
+  const api = {chunkBytes,maxBytes,relative,actions};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileTransfer = api;
 })(globalThis);

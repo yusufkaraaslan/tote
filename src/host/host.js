@@ -299,7 +299,14 @@ function methods(host) {
     /* ----- files (the caller's space) ----- */
     'workspace:getRoot': (ctx) => host.ws(ctx).getRoot(),
     'workspace:transfer': (ctx, req) => host.fileTransfers.call(ctx, req),
-    'workspace:tree': (ctx) => host.ws(ctx).tree(),
+    // With no request the desktop gets its usual pruned snapshot. Older hosts
+    // ignore the optional argument and return that same array to Android.
+    'workspace:tree': (ctx, request) => {
+      const ws = host.ws(ctx);
+      if (request === undefined) return ws.tree();
+      if (request?.wsId !== ctx.wsId || ws.activeId() !== ctx.wsId) throw Error('Selected workspace changed');
+      return ws.listDirectory(request);
+    },
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
     'workspace:readDoc': (ctx, rel) => host.ws(ctx).readDoc(rel),
     'workspace:write': async (ctx, rel, content) => { await host.ws(ctx).writeText(rel, content); return true; },

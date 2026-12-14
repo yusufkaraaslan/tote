@@ -1,14 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { chunkBytes, maxBytes } = require('../shared/fileTransfer');
+const { chunkBytes, maxBytes, relative } = require('../shared/fileTransfer');
 const S = require('../main/sshfix');
-
-function relative(input) {
-  if (typeof input !== 'string' || input.length > 4096 || input.split('/').some(part =>
-    !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part) || /^[A-Za-z]:/.test(part))) throw Error('Invalid workspace path');
-  return input;
-}
 
 function checkedSize(size) {
   if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes) throw Error('Maximum transfer size is 2 GiB per file');

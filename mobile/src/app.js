@@ -4,6 +4,7 @@ import { App } from '@capacitor/app';
 import { renderTerminalReading, TERMINAL_THEME } from './reading.js';
 import { attachTerminalTouch } from './terminalTouch.js';
 import { createNavigation } from './navigation.js';
+import { createFileBrowser } from './files.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
@@ -153,6 +154,7 @@ $('add-device').onsubmit = e => {
   } catch (e) { notify(e.message); }
 };
 function stopConnection() {
+  fileBrowser.close();
   sharedPane?.dispose(); sharedPane = null; webProviders = [];
   connectionEpoch++; spaceEpoch++; refreshEpoch++; paneEpoch++; clearTimeout(reconnectTimer); clearInterval(polling);
   const old = client; client = null; ready = false; busy = false; attached = null; old?.close(); controls();
@@ -219,6 +221,7 @@ async function refresh(forceAttach = false) {
 }
 async function changeSpace(id, force = false) {
   if (!client?.ready) return;
+  fileBrowser.close();
   rememberDraft(); refreshEpoch++; paneEpoch++; const token = ++spaceEpoch, c = client, epoch = connectionEpoch; busy = true; controls();
   $('terminal-scroll').hidden = true; $('file-view').hidden = true; $('composer').hidden = true; $('keys').hidden = true;
   showEmpty('Loading workspace…');
@@ -263,6 +266,7 @@ async function changeGroup(id) {
   await showPane(chosen);
 }
 async function showPane(next) {
+  fileBrowser.close();
   sharedPane?.dispose(); sharedPane = null;
   rememberDraft(); const token = ++paneEpoch, c = client;
   termStream?.dispose(); termStream = null;
@@ -275,8 +279,10 @@ async function showPane(next) {
   if (token !== paneEpoch || c !== client) return;
   $('file-view').hidden = true; $('empty').hidden = true; $('terminal-scroll').hidden = true; $('composer').hidden = pane?.kind !== 'term'; $('keys').hidden = true; $('toggle-keys').setAttribute('aria-expanded','false');
   if (!pane || pane.unavailable) { showEmpty(pane ? 'This terminal is no longer available. Start a new terminal from ⋮.' : 'No panes in this group. Open Files or start a terminal from ⋮.'); return; }
-  if (pane.kind === 'files') { await showFiles(); return; }
-  if (pane.kind === 'doc') { await readFile(pane.path); return; }
+  if (pane.kind === 'files' || pane.kind === 'doc') {
+    return fileBrowser.open({client:c, key:selectionKey(), wsId, label:spaces.find(w => w.id === wsId)?.name || 'Workspace'},
+      pane.kind === 'doc' ? pane.path : null);
+  }
   if (pane.kind === 'web') {
     const tabId = pane.ref, space = wsId;
     showEmpty('');
@@ -515,7 +521,7 @@ $('toggle-keys').onclick = () => {
   if (follow) revealOutput();
 };
 $('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').hidden; $('more').setAttribute('aria-expanded',String(!$('workspace-tools').hidden)); };
-$('refresh').onclick = () => (pane?.id === '_files' ? showFiles() : refresh()).catch(e => notify(e.message));
+$('refresh').onclick = () => $('file-view').hidden ? refresh().catch(e => notify(e.message)) : fileBrowser.refresh();
 $('fit').onclick = async () => {
   if (!term || !attached || inputBlocked() || !confirm('Resize the shared terminal to this phone? Other viewers will see the new size too.')) return;
   $('workspace-tools').hidden = true; $('more').setAttribute('aria-expanded','false');
@@ -541,9 +547,8 @@ const fileTransfers = FileTransfer.actions({
       }};
   },
   save: req => Files.save(req), notify,
-  refresh: target => {
-    if (selectedDevice === target.device && wsId === target.wsId && !$('file-view').hidden && $('file-back').hidden)
-      showFiles().catch(e => notify(e.message));
+  refresh: (target,folder) => {
+    if (selectedDevice === target.device && wsId === target.wsId) fileBrowser.uploaded(folder);
   },
   status(message, cancellable) {
     $('file-progress').hidden = !message;
@@ -551,52 +556,9 @@ const fileTransfers = FileTransfer.actions({
     $('cancel-transfer').hidden = !cancellable;
   },
 });
-$('upload-root').onclick = () => fileTransfers.pick();
+const fileBrowser = createFileBrowser(fileTransfers);
 $('cancel-transfer').onclick = fileTransfers.cancel;
-function fileAction(label, fn) {
-  const button = document.createElement('button');
-  button.textContent = label; button.onclick = fn; return button;
-}
-async function showFiles() {
-  const token = paneEpoch, c = client;
-  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true;
-  const list = $('file-content'), key = JSON.stringify([selectedDevice.id,wsId]);
-  const expanded = new Set(list.dataset.workspace === key ? [...list.querySelectorAll('details[open]')].map(d => d.dataset.path) : []);
-  list.dataset.workspace = key;
-  $('file-content').textContent = 'Loading files…'; $('file-back').hidden = true; $('upload-root').hidden = false;
-  const tree = await c.call('workspace:tree');
-  if (token !== paneEpoch || c !== client) return;
-  $('file-content').replaceChildren();
-  function append(nodes, parent) {
-    for (const node of nodes || []) {
-      if (node.type === 'dir') {
-        const details = document.createElement('details'), summary = document.createElement('summary');
-        summary.textContent = node.name; details.dataset.path = node.path; details.open = expanded.has(node.path);
-        details.append(summary, fileAction('Upload here', () => fileTransfers.pick(node.path)));
-        append(node.children, details); parent.append(details);
-      } else {
-        const button = fileAction(node.name, () => readFile(node.path).catch(e => notify(e.message)));
-        button.className = 'file';
-        const row = document.createElement('div'); row.className = 'file-actions';
-        row.append(button, fileAction('Download', () => fileTransfers.download(node.path)));
-        parent.append(row);
-      }
-    }
-  }
-  append(tree, $('file-content')); if (!tree?.length) $('file-content').textContent = 'This space has no visible files.';
-}
-async function readFile(path) {
-  const token = ++paneEpoch, c = client;
-  $('terminal-scroll').hidden = true; $('empty').hidden = true; $('file-view').hidden = false; $('composer').hidden = true; $('file-back').hidden = false; $('upload-root').hidden = true; $('file-content').textContent = 'Loading…';
-  const doc = await c.call('workspace:readDoc', [path]).catch(error => ({error:error.message}));
-  if (token !== paneEpoch || c !== client) return;
-  const title = document.createElement('h3'); title.textContent = path; $('file-content').replaceChildren(title, fileAction('Download to this phone', () => fileTransfers.download(path)));
-  if (doc.error) { const p = document.createElement('p'); p.textContent = doc.error; $('file-content').append(p); }
-  else if (doc.kind === 'image' && /^data:image\//.test(doc.dataUrl || '')) { const img = document.createElement('img'); img.src = doc.dataUrl; img.alt = path; $('file-content').append(img); }
-  else { const pre = document.createElement('pre'); pre.textContent = typeof doc.text === 'string' ? doc.text : 'Preview is not available for this file type on Android yet.'; $('file-content').append(pre); }
-}
 $('files').onclick = () => showPane({ id:'_files', kind:'files', title:'Files' }).catch(e => notify(e.message));
-$('file-back').onclick = () => showFiles().catch(e => notify(e.message));
 async function openWeb(value) {
   try {
     const url = webUrl(value);
@@ -829,6 +791,6 @@ async function init() {
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
   await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { stopSearch(); cancelVoice(); rememberDraft(); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
-  await App.addListener('backButton', () => { if ($('updates-dialog').open) $('updates-dialog').close(); else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close(); else if (navigation.isOpen()) navigation.close(); else if ($('recording').open) cancelVoice(); else if ($('web-dialog').open) { $('web-dialog').close(); $('web-url').value = ''; } else if ($('new-dialog').open) $('new-dialog').close(); else if (!$('file-view').hidden) { const terminal = group?.panes.find(p => p.kind === 'term' && !p.unavailable); if (terminal) showPane(terminal).catch(e => notify(e.message)); else home(); } else if (selectedDevice) home(); else App.exitApp(); });
+  await App.addListener('backButton', () => { if ($('updates-dialog').open) $('updates-dialog').close(); else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close(); else if (navigation.isOpen()) navigation.close(); else if ($('recording').open) cancelVoice(); else if ($('web-dialog').open) { $('web-dialog').close(); $('web-url').value = ''; } else if ($('new-dialog').open) $('new-dialog').close(); else if (fileBrowser.back()) return; else if (!$('file-view').hidden) { const terminal = group?.panes.find(p => p.kind === 'term' && !p.unavailable); if (terminal) showPane(terminal).catch(e => notify(e.message)); else home(); } else if (selectedDevice) home(); else App.exitApp(); });
 }
 init().catch(e => notify('Android initialization failed: ' + e.message));

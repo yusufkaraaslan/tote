@@ -181,25 +181,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelector('#draft').value"),'offline draft');
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),1,'no input replay');
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:resize'||c.m==='views:save').length"),0);
-  await run("document.querySelector('#files').click()");await until("document.querySelector('#file-content .file')!==null");await run("document.querySelector('#file-content .file').click()");await until("document.querySelector('#file-content pre')!==null");
-  assert.match(await run("document.querySelector('#file-content pre').textContent"),/<script>untrusted/);
-  assert.equal(await run("!!document.querySelector('#file-content script')"),false);
-  await run("document.querySelector('#file-content button').click()");
-  await until("testState.fileSave?.some(req=>req.op==='finish')");
-  assert.equal(await run("testState.fileSave.find(req=>req.op==='write').b64"),'/wA=');
-  await run("document.querySelector('#file-back').click()");
-  await until("document.querySelector('#file-content .file') && !document.querySelector('#upload-root').hidden");
-  await run(`(() => {
-    const click=HTMLInputElement.prototype.click;
-    HTMLInputElement.prototype.click=function() {
-      HTMLInputElement.prototype.click=click;
-      const data=new DataTransfer();data.items.add(new File([new Uint8Array([255,0])],'audio.bin'));
-      this.files=data.files;this.dispatchEvent(new Event('change'));
-    };
-    document.querySelector('#upload-root').click();
-  })()`);
-  await until("testCalls.some(c=>c.m==='workspace:transfer' && c.a[0].op==='write' && c.a[0].b64==='/wA=')");
-  assert(await run("testCalls.some(c=>c.m==='workspace:transfer' && c.a[0].op==='upload' && c.a[0].wsId==='work' && c.a[0].path==='audio.bin')"));
+  await require('./files-ui.cjs')({win,run,until});
   await select('groups','review');await until("!document.querySelector('#terminal-scroll').hidden");
   assert(await run("document.querySelector('#stage').clientHeight/document.querySelector('#workspace').clientHeight>.65"),'terminal has most of the screen');
   win.showInactive();

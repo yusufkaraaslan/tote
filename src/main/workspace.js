@@ -11,7 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
+const { createHash } = require('node:crypto');
 const { pathToFileURL } = require('url');
+const { relative } = require('../shared/fileTransfer');
 const S = require('./scratch');
 const { RemoteConn, RemoteFs } = require('./remote');
 
@@ -567,6 +569,37 @@ class WorkspaceManager {
 
   isTextFile(name) {
     return TEXT_EXT.has(extOf(name));
+  }
+
+  // Explicit browsing never arms a watcher or recurses into generated trees.
+  // Each page is checked against the listing it started with so changes between
+  // pages can't silently skip files (including during a folder download).
+  async listDirectory({ directory, cursor, foldersOnly = false }) {
+    if (directory !== '') relative(directory);
+    const offset = cursor == null ? 0 : cursor.offset;
+    if (!Number.isSafeInteger(offset) || offset < 0 || typeof foldersOnly !== 'boolean')
+      throw Error('Invalid directory request');
+    const R = this.backend();
+    let nodes;
+    if (R) nodes = await R.listDirectory(directory);
+    else {
+      const root = await fs.promises.realpath(this.resolveSafe('.'));
+      const dir = await fs.promises.realpath(this.resolveSafe(directory));
+      const rel = path.relative(root, dir);
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) throw Error('Folder escapes workspace');
+      const items = await fs.promises.readdir(dir, {withFileTypes:true});
+      nodes = items.filter(e => e.isDirectory() || e.isFile())
+        .map(e => ({name:e.name,type:e.isDirectory() ? 'dir' : 'file'}));
+    }
+    const entries = nodes.filter(e => !TRANSFER_STAGE.test(e.name) && (!foldersOnly || e.type === 'dir'));
+    entries.sort((a,b) => a.type !== b.type ? (a.type === 'dir' ? -1 : 1) :
+      a.name.localeCompare(b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const end = offset + 256;
+    const revision = cursor || entries.length > end
+      ? createHash('sha256').update(JSON.stringify(entries)).digest('hex') : null;
+    if (cursor && (offset > entries.length || cursor.revision !== revision))
+      throw Error('Folder changed. Refresh and try again.');
+    return { entries:entries.slice(offset, end), next:end < entries.length ? {offset:end, revision} : null };
   }
 
   async tree(depth = 5) {

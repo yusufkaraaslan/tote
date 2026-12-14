@@ -501,9 +501,19 @@ $('composer').onsubmit = async e => {
   } catch (e) { notify(e.message + ' Input may have reached the host; check before resending.'); }
   sending.delete(key); controls();
 };
-const keys = { esc:'\x1b', tab:'\t', up:'\x1b[A', down:'\x1b[B', left:'\x1b[D', right:'\x1b[C', enter:'\r', interrupt:'\x03' };
+const keys = {
+  esc:'\x1b', tab:'\t', enter:'\r', interrupt:'\x03',
+  up:'\x1b[A', down:'\x1b[B', left:'\x1b[D', right:'\x1b[C',
+  'shift-up':'\x1b[1;2A', 'shift-down':'\x1b[1;2B', 'shift-left':'\x1b[1;2D', 'shift-right':'\x1b[1;2C',
+};
 document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => writeInput(keys[b.dataset.key]).catch(e => notify(e.message)));
-$('toggle-keys').onclick = () => { $('keys').hidden = !$('keys').hidden; $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden)); };
+$('toggle-keys').onclick = () => {
+  // Check before the tray shrinks the viewport and the prompt slips below it.
+  const follow = followingOutput();
+  $('keys').hidden = !$('keys').hidden;
+  $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden));
+  if (follow) revealOutput();
+};
 $('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').hidden; $('more').setAttribute('aria-expanded',String(!$('workspace-tools').hidden)); };
 $('refresh').onclick = () => (pane?.id === '_files' ? showFiles() : refresh()).catch(e => notify(e.message));
 $('fit').onclick = async () => {

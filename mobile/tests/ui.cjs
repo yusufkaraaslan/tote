@@ -83,6 +83,10 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelectorAll('#workspace select').length"),0);
   await run("document.querySelector('#nav-close').click()");
   await until("terminalText().includes('Restored Codex') && document.querySelector('#terminal-scroll').scrollTop>300");
+  await run("document.querySelector('#toggle-keys').click()");
+  assert(await run("!document.querySelector('#keys').hidden && document.querySelector('#toggle-keys').getAttribute('aria-expanded')==='true'"));
+  assert(await run("((s)=>s.scrollHeight-s.clientHeight-s.scrollTop<=1)(document.querySelector('#terminal-scroll'))"),'opening shortcuts keeps the prompt in view');
+  await run("document.querySelector('#toggle-keys').click()");
   await run("document.querySelector('#observe').click()");
   await until("document.querySelector('#terminal-access').textContent.includes('Read-only') && !document.querySelector('#take-control').disabled");
   assert(await run("['send','fit','close-terminal','close-terminal-menu'].every(id=>document.getElementById(id).disabled)"));
@@ -110,6 +114,9 @@ app.whenReady().then(async()=>{
   await run("emitOutput('s1','\\x1b[6n\\x1b[c\\r\\nLIVE_FIRST')");await until("terminalText().includes('LIVE_FIRST')");
   await run("document.querySelector('#terminal-scroll').scrollTop=0;emitOutput('s1','\\r\\nREADING_HISTORY')");await until("terminalText().includes('READING_HISTORY')");
   assert.equal(await run("document.querySelector('#terminal-scroll').scrollTop"),0,'incoming output preserves manual scroll');
+  await run("document.querySelector('#toggle-keys').click()");
+  assert.equal(await run("document.querySelector('#terminal-scroll').scrollTop"),0,'opening shortcuts preserves a scroll into history');
+  await run("document.querySelector('#toggle-keys').click()");
   await select('spaces','second');await until("document.querySelector('#workspace').dataset.ready==='true' && terminalText().includes('Restored Second workspace')");
   assert.equal(await run("terminalText().includes('LIVE_FIRST')"),false);
   await until("document.querySelector('#terminal-text').textContent.includes('Restored Second workspace')");
@@ -277,6 +284,16 @@ app.whenReady().then(async()=>{
   await until("terminalViewport().top===terminalViewport().bottom");
   const historyWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
   assert.equal(historyWrites,1,'swiping local history never sends terminal input');
+  await run("document.querySelector('#draft').value='Keep this draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#toggle-keys').click()");
+  const arrows = ['up','down','left','right'];
+  const shortcuts = [...arrows, ...arrows.map(k=>'shift-'+k)];
+  assert(await run("document.querySelector('#keys').scrollWidth<=document.querySelector('#keys').clientWidth && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=44 && b.offsetHeight>=44)"),'shortcut targets fit a narrow phone');
+  for(const key of shortcuts) await run(`document.querySelector('[data-key="${key}"]').click()`);
+  assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites}).map(c=>c.a[0])`),
+    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data})),
+    'one plain or shifted arrow per tap goes to the attached terminal');
+  assert.equal(await run("document.querySelector('#draft').value"),'Keep this draft');
+  await run("document.querySelector('#toggle-keys').click()");
   await run("document.querySelector('#reading-mode').click();emitOutput('s1','\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[HFull screen')");
   await until("document.querySelector('#terminal-text').hidden && terminalText().includes('Full screen')");
   const resizeCalls = await run("testCalls.filter(c=>c.m==='pty:resize').length");
@@ -296,6 +313,7 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#observe').click()");
   await until("document.querySelector('#terminal-access').textContent.includes('Read-only')");
   const wheelWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
+  assert(await run("[...document.querySelectorAll('#keys button')].every(b=>b.disabled)"),'terminal shortcuts are disabled while read-only');
   await swipe(-100);
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),wheelWrites,'read-only swipes stay local');
   await run("document.querySelector('#take-control').click();emitOutput('s1','\\x1b[?1006l\\x1b[H\\x1b[2JLegacy mouse')");

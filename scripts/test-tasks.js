@@ -33,7 +33,7 @@ async function fixture(t) {
   const agent = await host.call('pty:spawn','viewer',[{profileId:'codex',sid:'same'}]);
   const session = host.sessions.map.get(agent.id);
   const output = data => new Promise(resolve=>session.mirror.write(data,resolve));
-  await output('\x1b[?2004h');
+  await output('\x1b[?2004hAgent ready\r\n> ');
   const create = (extra={})=>call({op:'create',id:randomUUID(),wsId:'code',agent,
     title:'Recheck migration',body:'Run all checks.\nKeep old saves.',context:'Test 24 details.',...extra});
   const get = id=>call({op:'get',id});
@@ -57,6 +57,8 @@ test('saved plans stay private until explicitly opened and reviewed delivery is 
   const task = await get(id);
   const preview = await op(task,'prepare');
   assert.equal(preview.message,Model.prompt(task));
+  assert.match(preview.screen,/Agent ready/);
+  assert(!preview.message.includes('Agent ready'));
   assert.equal(writes.length,0);
   await assert.rejects(op(task,'send',preview,'other'),/terminal/);
   await assert.rejects(op(task,'send',{...preview,message:'changed'}),/Preview/);
@@ -78,7 +80,7 @@ test('saved plans stay private until explicitly opened and reviewed delivery is 
   assert.equal(writes.length,1);
   const reopened = new ConfigStore({getPath:()=>path.dirname(cfg.getDir())});
   assert.deepEqual(reopened.getTasks().tasks[0].history.map(h=>h.type),['created','prepared','sent','review','done']);
-  assert(!JSON.stringify(reopened.getTasks()).includes('200~'));
+  assert.doesNotMatch(JSON.stringify(reopened.getTasks()),/200~|Agent ready/);
 });
 test('target, manual input, lifecycle, consent and revision races invalidate delivery',async t=>{
   const {host,create,agent,get,op,session,output,writes,cfg} = await fixture(t);
@@ -87,6 +89,16 @@ test('target, manual input, lifecycle, consent and revision races invalidate del
   let preview = await op(task,'prepare');
   await host.sessions.write(agent.id,'typing','viewer');
   await assert.rejects(send(preview),/input changed/);
+  preview = await op(task,'prepare');
+  await output('Menu opened while reviewing');
+  await assert.rejects(send(preview),/screen changed/);
+  preview = await op(task,'prepare');
+  const pending = output('\r\nAnother prompt');
+  await assert.rejects(send(preview),/destination changed|screen changed/);
+  await pending;
+  await output('\x1b[2J\x1b[H');
+  await assert.rejects(op(task,'prepare'),/blank/);
+  await output('Ready');
   preview = await op(task,'prepare');
   observe(session.meta,'permission');
   await assert.rejects(send(preview),/previous turn/);

@@ -23,6 +23,15 @@ function screenHash(s) {
   return createHash('sha256').update(s.ser.serialize({scrollback:0})).digest('hex');
 }
 
+function screenText(s, maxLines = 80, limit = 16000) {
+  const buffer = s.mirror.buffer.active, lines = [];
+  for (let i=buffer.length-1; i>=buffer.baseY && lines.length<maxLines; i--) {
+    const line = buffer.getLine(i)?.translateToString(true) || '';
+    if (line || lines.length) lines.unshift(line);
+  }
+  return lines.join('\n').slice(-limit);
+}
+
 function currentChoice(s, viewerId, token) {
   const ticket = s.choices.get(viewerId);
   return s.meta.permission && ticket && ticket.token === token &&
@@ -251,12 +260,7 @@ class Sessions {
             delete s.meta.permission;
             return resolve({resumed:true});
           }
-          const token = randomUUID(), buffer = s.mirror.buffer.active, lines = [];
-          for (let i=buffer.length-1; i>=buffer.baseY && lines.length<80; i--) {
-            const line = buffer.getLine(i)?.translateToString(true) || '';
-            if (line || lines.length) lines.unshift(line);
-          }
-          const screen = lines.join('\n').slice(-16000);
+          const token = randomUUID(), screen = screenText(s);
           if (!screen.trim()) throw Error('Wait for the permission menu to appear.');
           s.choices.set(viewerId,{token,permissionId:request.permissionId,
             epoch:s.inputEpoch,screen:screenHash(s),expires:Date.now()+60000});
@@ -409,4 +413,4 @@ class Sessions {
   }
 }
 
-module.exports = { Sessions, SID };
+module.exports = { Sessions, SID, screenText, screenHash };

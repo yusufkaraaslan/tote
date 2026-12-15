@@ -4,6 +4,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const {randomUUID,createHash} = require('node:crypto');
 const Data = require('./taskData');
+const {screenText,screenHash} = require('./sessions');
 const Model = require('../shared/tasks');
 const defaults = require('../../config/cli-profiles.json');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -195,16 +196,20 @@ class Tasks {
     const message = Model.prompt(task);
     if (req.op === 'prepare') {
       const token = randomUUID();
-      this.tickets.set(viewer,{token,id:task.id,revision:task.revision,hash:hash(message),
+      // Read the host grid, including when the viewer hasn't finished replay.
+      // Store the digest only. The excerpt never enters the saved prompt.
+      const screen = screenText(s,16,4000);
+      if (!screen.trim()) throw Error('The terminal is blank. Wait for the agent prompt before previewing.');
+      this.tickets.set(viewer,{token,id:task.id,revision:task.revision,hash:hash(message),screen:screenHash(s),
         until:Date.now()+90000,epoch:s.inputEpoch,last:s.meta.lastEventAt});
-      return {token,message};
+      return {token,message,screen};
     }
     const ticket = this.tickets.get(viewer);
     this.cancel(viewer);
     const valid = () => ticket && ticket.token === req.token && ticket.id === task.id &&
       ticket.revision === task.revision && ticket.hash === hash(message) && req.message === message &&
-      Date.now() < ticket.until && s.inputEpoch === ticket.epoch && s.meta.lastEventAt === ticket.last;
-    if (!valid()) throw Error('Preview expired or input changed. Check the agent and preview again.');
+      Date.now() < ticket.until && s.inputEpoch === ticket.epoch && s.meta.lastEventAt === ticket.last && screenHash(s) === ticket.screen;
+    if (!valid()) throw Error('Preview expired, the screen changed or input changed. Check the agent and preview again.');
     // No untrusted terminal control codes are allowed in message. Compose a
     // single protected paste and Enter only after a separate user confirmation.
     const input = {id:task.agent.id,runId:task.agent.runId,wsId:task.wsId,attentionId:null,

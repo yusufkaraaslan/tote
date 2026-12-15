@@ -421,9 +421,16 @@
       returnTo = task;
       setView('send',task);
       detailTitle('Review before sending',[agentName(agent),task.workspace,task.device.name].join(' · '));
-      const excerpt = terminalContext?.(agent);
-      if (excerpt) main.append(el('h4','','Recent terminal output · snapshot'),el('pre','task-excerpt',excerpt));
-      main.append(el('p','task-muted','Check that the agent is at an empty prompt. Tote will paste this exact message and press Enter once.'));
+      const excerpt = ticket.screen || terminalContext?.(agent);
+      if (excerpt) {
+        const screen = el('pre','task-excerpt',excerpt);
+        screen.tabIndex = 0;
+        screen.setAttribute('role','region');
+        screen.setAttribute('aria-label','Current terminal output');
+        main.append(el('h4','','Recent terminal output · snapshot'),screen);
+        screen.scrollTop = screen.scrollHeight;
+      }
+      main.append(el('p','task-muted','Check for an empty agent prompt. If a menu or question is open, go back. Tote will paste this message and press Enter once.'));
       main.append(el('pre','task-prompt',ticket.message));
       const controls = el('div','task-actions');
       const send = button('Send now','primary task-send',async()=>{

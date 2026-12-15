@@ -122,5 +122,5 @@ dialog.task-confirm { padding:24px; width:min(90vw,430px); max-height:90vh; }
 .task-board .task-main > * + * { margin-top:18px; }
 .task-board .task-main h4 + .task-prose { margin-top:6px; }
 .task-main .task-next { display:block; }
-.task-main .task-excerpt { background:#0b0c0a; padding:8px 12px; color:#b4c9b1; font:12px/1.5 ui-monospace,monospace; overflow:auto; max-height:10em; user-select:text; }
+.task-main .task-excerpt { white-space:pre-wrap; overflow-wrap:anywhere; background:#0b0c0a; padding:8px 12px; color:#b4c9b1; font:12px/1.5 ui-monospace,monospace; overflow:auto; max-height:10em; user-select:text; }
 .task-board .task-main h4 + .task-excerpt { margin-top:5px; }

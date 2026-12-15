@@ -175,6 +175,29 @@
     if (running) await running;
     await refresh();
   }
+  async function review(row) {
+    if (row) await navigate(row.device,row.wsId);
+    const key = state.deviceKey, wsId = state.workspaces.active, device = state.device;
+    if (!state.sliceLoaded || state.deviceDown || device?.readOnly) throw Error('This computer cannot provide file changes.');
+    const current = () => key === state.deviceKey && wsId === state.workspaces.active && !state.deviceDown;
+    const request = async args => {
+      if (!current()) throw Error('Workspace changed. Reopen Changes.');
+      const result = await tote.changes({...args,wsId},key);
+      if (!current()) throw Error('Workspace changed. Reopen Changes.');
+      return result;
+    };
+    return window.ToteReview.show({
+      where:activeWorkspace().name + ' · ' + (device?.name || 'This computer'),
+      load:request, notify:text => toast(text,'error'),
+      openFile:async path => {
+        if (!current()) throw Error('Workspace changed. Select the file again.');
+        if (!panel.hidden) close(false);
+        await openDoc(path,{newPane:true});
+      },
+      handoff:window.Tasks && (snippet => window.Tasks.fromDiff({key,wsId,row,snippet})),
+    });
+  }
+  $('#btn-changes').onclick = () => review().catch(fail);
   function termMenu(t,menu) {
     const row = data.rows.find(r => r.id === t.sid && r.device.key === t.deviceKey && r.wsId === t.wsId);
     if (t.readOnly || !t.runId || row?.readOnly) return;
@@ -194,12 +217,16 @@
     status.append(el('i'),el('span','',model.describe(row)));
     button.append(info,status,el('time','',model.age(row.when)),el('span','ops-arrow','→'));
     node.append(button);
+    const actions = el('div','ops-row-actions');
+    if (row.device.online && !row.device.data?.readOnly && row.review)
+      actions.append(action('Changes','ops-done ops-changes',()=>review(row)));
     if (row.device.online && row.attention && !row.readOnly) {
       const label = row.review ? 'Mark reviewed' : 'Mark handled';
       const done = action(label,'ops-done',() => change(row,'acknowledge'));
       done.dataset.key = row.token + 'done';
-      node.append(done);
+      actions.append(done);
     }
+    node.append(actions);
     return node;
   }
   function render() {
@@ -277,6 +304,6 @@
   });
   tote.onDeviceBack?.(({key}) => { connections.set(key,Symbol()); schedule(100); });
   window.addEventListener('focus', () => { if (started) schedule(150); });
-  window.AgentCenter = {start,open,close,refresh,reveal,settings,termMenu,navigate,change,get data(){return data;}};
+  window.AgentCenter = {start,open,close,refresh,reveal,settings,termMenu,navigate,change,review,get data(){return data;}};
   if (state.sliceLoaded) start();
 })();

@@ -15,6 +15,7 @@ import { Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative,
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
+import Review from '../../src/shared/review.js';
 import TermReports from '../../src/renderer/termreports.js';
 import Updates from '../../src/shared/updates.js';
 import lockUpdateEditing from '../../src/shared/updateLock.js';
@@ -152,6 +153,7 @@ function controls() {
   $('send').disabled = !writable || sending.has(inputKey()) || !$('draft').value.trim();
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
   renderNavigation();
+  $('changes').disabled = !ready || busy || restricted;
   $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
     $(id).hidden = restricted || pane?.kind !== 'term';
@@ -220,7 +222,7 @@ function openDevice(device, intent = null) {
 function setRestricted(value) {
   restricted = value;
   $('workspace').classList.toggle('restricted',restricted);
-  for (const id of ['files','fit','open-web','new-terminal']) $(id).hidden = restricted;
+  for (const id of ['files','changes','fit','open-web','new-terminal']) $(id).hidden = restricted;
 }
 async function connect() {
   if (!selectedDevice || paused) return;
@@ -716,6 +718,24 @@ const fileTransfers = FileTransfer.actions({
   },
 });
 const fileBrowser = createFileBrowser(fileTransfers);
+let review;
+$('changes').onclick = () => {
+  const c = client, space = wsId;
+  const check = () => {
+    if (!ready || busy || c !== client || wsId !== space || restricted) throw Error('Computer changed. Reopen Changes.');
+  };
+  review = Review.show({
+    where:[spaces.find(w=>w.id===space)?.name,selectedDevice.name].join(' · '),
+    load:async args => {
+      check();
+      const result = await c.call('workspace:changes',[{...args,wsId:space}]);
+      check();
+      return result;
+    },
+    openFile:async path => {check(); await showPane({id:'_files',kind:'doc',path,title:path});},
+    notify,
+  });
+};
 $('cancel-transfer').onclick = fileTransfers.cancel;
 $('files').onclick = () => showPane({ id:'_files', kind:'files', title:'Files' }).catch(e => notify(e.message));
 async function openWeb(value) {
@@ -1006,7 +1026,8 @@ async function init() {
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
   await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
   await App.addListener('backButton', () => {
-    if ($('drafts-dialog').open) $('drafts-dialog').close();
+    if (review?.dialog.open) review.back();
+    else if ($('drafts-dialog').open) $('drafts-dialog').close();
     else if ($('updates-dialog').open) $('updates-dialog').close();
     else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close();
     else if (navigation.isOpen()) navigation.close();

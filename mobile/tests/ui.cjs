@@ -183,6 +183,21 @@ app.whenReady().then(async()=>{
     [['s1','work','run-s1','question-a']]);
   await until("document.querySelector('#request-status').textContent.includes('Awaiting confirmation')");
   await until("terminalText().includes('REPLY draft A')");
+  await run("document.getElementById('more').click();document.getElementById('changes').click()");
+  await until("document.querySelector('.review-file')");
+  await run("document.querySelector('.review-file').click()");
+  await until("document.querySelector('.patch-line.insert code')?.textContent.includes('migrate(save)')");
+  assert(await run("document.querySelector('.review-detail').getBoundingClientRect().right<=innerWidth"));
+  if(process.env.TOTE_UI_EVIDENCE) {
+    win.showInactive();
+    await new Promise(r=>setTimeout(r,320));
+    fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'phone-changes.png'),(await win.webContents.capturePage()).toPNG());
+    win.hide();
+  }
+  await run('backButton()');
+  await until("document.querySelector('.review-file')?.offsetHeight>0");
+  await run('backButton()');
+  await until("!document.querySelector('.change-review[open]') && !document.getElementById('workspace').hidden");
   await run("document.querySelector('#more').click();document.querySelector('#open-diagnostics').click()");
   await until("!document.querySelector('#diagnostics-save').disabled");
   const report = await run("JSON.parse(document.querySelector('#diagnostics-preview').textContent)");

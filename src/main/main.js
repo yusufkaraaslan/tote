@@ -547,7 +547,7 @@ function route(e, name, args) {
   const targetedTerminal = (['pty:write', 'pty:resize'].includes(name) && args.length === 2) ||
     name === 'pty:submit' || name === 'pty:stop' || name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
   if ((name === 'workspaces:list' && args.length) || name.startsWith('ops:') || name === 'workspace:saveDoc' || (name === 'workspace:readDoc' && typeof args[1] === 'string') ||
-      name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
+      name === 'workspace:changes' || name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
     const key = args.pop();
     if (typeof key !== 'string') return Promise.reject(new Error('Request needs a device'));
     d = key ? viewing.get(e.sender.id)?.devices.get(key) : null;

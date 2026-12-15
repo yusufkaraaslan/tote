@@ -322,6 +322,7 @@ function methods(host) {
       if (request?.wsId !== ctx.wsId || ws.activeId() !== ctx.wsId) throw Error('Selected workspace changed');
       return ws.listDirectory(request);
     },
+    'workspace:changes': (ctx, request) => require('./changes').changes(host.ws(ctx),request),
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
     'workspace:readDoc': (ctx, rel) => Documents.read(host.ws(ctx), rel),
     'workspace:preview': (ctx, request) => require('./preview').preview(host.ws(ctx),request),

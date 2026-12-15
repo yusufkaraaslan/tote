@@ -81,3 +81,8 @@
 .doc-view.html-gate { display:block; max-width:600px; margin:auto; padding:clamp(18px,4vw,48px); overflow-wrap:anywhere; }
 .html-gate button { min-height:34px; margin:4px 10px 0 0; }
 .html-gate button:last-child { color:var(--accent); }
+
+#btn-changes { padding:3px 10px; line-height:20px; color:#cbccbf; }
+.device-observer #btn-changes { display:none; }
+.ops-row-actions { display:flex; flex-direction:column; gap:4px; padding:4px 0; }
+#agent-inbox .ops-session button.ops-changes { color:#b3cee6; }

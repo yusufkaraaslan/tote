@@ -27,6 +27,17 @@ const sleep = ms => new Promise(r => setTimeout(r,ms));
 function make(key, space, entries) {
   const directory = path.join(scratch,space);
   fs.mkdirSync(directory);
+  if (key) {
+    const git = (...args) => require('node:child_process').execFileSync('git',args,{cwd:directory,
+      env:{...process.env,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1'}});
+    git('init','-q');
+    const source = path.join(directory,'migration.js');
+    fs.writeFileSync(source,'function load(save) {\n  return save;\n}\n');
+    git('add','migration.js');
+    git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture');
+    fs.writeFileSync(source,'function load(save) {\n  if (save.version < 3) return migrate(save);\n  return save;\n}\n');
+    fs.writeFileSync(path.join(directory,'migration.test.js'),'test("keeps old saves", () => {});\n');
+  }
   const cfg = new ConfigStore({getPath:() => path.join(scratch,space+'-profile')});
   cfg.saveWorkspaces({active:'a',list:[{id:'a',name:space,path:directory}]});
   cfg.saveViews({a:{tabs:[],activeGroup:'group0',groups:entries.map(([id,title],i)=>({
@@ -64,6 +75,7 @@ ipcMain.handle('fixture',(_e,name,args) => {
     case 'setDeviceAccess': return permissions.change(args[0]);
     case 'devicesList': return {self:{name:'This computer'},devices:[]};
     case 'deviceSettings': return {};
+    case 'changes': return call(args[1],'workspace:changes',args[0]);
     case 'opsSnapshot': return call(args[0],'ops:snapshot');
     case 'opsAction': return call(args[1],'ops:action',args[0]);
     case 'opsNotify': notices.push(args); return true;
@@ -142,7 +154,14 @@ async function test() {
   await run("AgentCenter.refresh()"); await run("AgentCenter.refresh()");
   assert.equal(notices.length,1);
   assert.equal(notices[0][1],'review');
-  await run("document.querySelector('.ops-done').click()");
+  await run("document.querySelector('.ops-changes').click()");
+  await until("document.querySelectorAll('.review-file').length===2");
+  assert.equal(await run("document.querySelectorAll('.patch-line').length"),0);
+  await run("document.querySelector('.review-file').click()");
+  await until("document.querySelector('.patch-line.insert code')?.textContent.includes('migrate(save)')");
+  await capture('changes');
+  await run("document.querySelector('.review-close').click()");
+  await run("document.querySelector('.ops-done:not(.ops-changes)').click()");
   await until("document.getElementById('needs-count').hidden");
   remoteUp = false;
   await run('AgentCenter.refresh()');

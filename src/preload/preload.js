@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('tote', {
   getCliProfiles: () => ipcRenderer.invoke('config:getCliProfiles'),
   saveCliProfiles: (list) => ipcRenderer.invoke('config:saveCliProfiles', list),
   openConfigDir: () => ipcRenderer.invoke('config:openDir'),
+  documentDrafts: request => ipcRenderer.invoke('document:drafts',request),
+  onDocumentDrafts: cb => ipcRenderer.on('document:draftsChanged',()=>cb()),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   getViews: () => ipcRenderer.invoke('views:get'),
   saveViews: (v) => ipcRenderer.invoke('views:save', v),

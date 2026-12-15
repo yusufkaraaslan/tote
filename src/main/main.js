@@ -82,7 +82,17 @@ function migrateFromOmniHub() {
 
 const { dropInheritedAgentSession, adoptLoginShellPath } = require('./environment');
 
-let configStore;
+let configStore, documentVault;
+function updateDraftViews() {
+  for (const win of BrowserWindow.getAllWindows()) {
+    const wc = win.webContents;
+    if (!wc.isDestroyed() && documentVault.viewers.has(wc.id)) wc.send('document:draftsChanged');
+  }
+}
+function endDraftSession(id,clean=false) {
+  try { documentVault.release(id,clean); }
+  catch { console.warn('Document recovery cleanup failed. Reopen Recovery to review protected copies.'); }
+}
 let ptys;
 let host;
 let lastFocused = null;   // viewer id of the window that last had focus
@@ -371,7 +381,9 @@ async function launchApp(entry, context) {
 
 // --- window ------------------------------------------------------------------------
 
-const closeGuard = require('./closeGuard').createCloseGuard({quit:() => app.quit(), blocked:() => installingUpdate});
+const closeGuard = require('./closeGuard').createCloseGuard({
+  quit:() => app.quit(),blocked:() => installingUpdate,onClosed:endDraftSession,
+});
 ipcMain.on('viewer:closeReply', closeGuard.reply);
 app.on('before-quit', closeGuard.beforeQuit);
 
@@ -408,6 +420,15 @@ async function createWindow(workspaceId) {
   });
   wc.on('did-attach-webview',(_event,guest)=>livePreview.attach(wc,guest));
   closeGuard.register(win);
+  const recoveryId = wc.id;
+  documentVault.register(recoveryId);
+  wc.on('render-process-gone',()=>endDraftSession(recoveryId));
+  wc.on('did-start-navigation',event=>{
+    if (event.isMainFrame && !event.isSameDocument) {
+      endDraftSession(recoveryId);
+      documentVault.register(recoveryId);
+    }
+  });
   // Registered before the page loads, so its first IPC call finds a viewer.
   // `send` guards on isDestroyed: a closing window can still be handed an
   // event, and every call on a destroyed webContents throws.
@@ -596,7 +617,7 @@ ipcMain.handle('clipboard:writeText', (e, text) => {
   return clipboard.writeText(text);
 });
 
-// Explicit recovery export always uses a picker on the viewing computer.
+ipcMain.handle('document:drafts',(e,req)=>documentVault.run(e.sender.id,req));
 ipcMain.handle('document:preview', (e,request,key) => {
   const wc = e.sender;
   const device = deviceOf(wc);
@@ -611,6 +632,7 @@ ipcMain.handle('document:preview', (e,request,key) => {
   });
 });
 
+// Explicit recovery export always uses a picker on the viewing computer.
 ipcMain.handle('document:copy', async (e, name, text) => {
   assertViewer(e);
   if (typeof name !== 'string' || typeof text !== 'string' || Buffer.byteLength(text) > 25 * 1024 * 1024)
@@ -1307,6 +1329,7 @@ if (!gotLock) {
       app.quit();
       return;
     }
+    documentVault = new (require('./documentVault').DocumentVault)(configStore,require('electron').safeStorage,{notify:updateDraftViews});
     let updateTarget;
     if (app.isPackaged && process.platform === 'linux') updateTarget = process.env.APPIMAGE;
     if (app.isPackaged && process.platform === 'darwin' && require('../../package.json').toteMacUpdates && app.isInApplicationsFolder())

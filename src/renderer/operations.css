@@ -91,3 +91,7 @@
 #task-count.has-due { color:#fcc888; background:#392a19; }
 #agent-inbox #inbox-task-status { margin:0 0 14px; color:#efbf83; background:#201c15; border-color:#4e3f2e; }
 #agent-inbox .ops-assigned { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#f4c887; }
+#recovery-alert { color:var(--accent); padding:4px 10px; white-space:nowrap; }
+#recovery-status { font-size:13px; color:#d1d3c7; }
+#recovery-list button, #recovery-refresh { min-height:34px; }
+#recovery-list .set-row { flex-wrap:wrap; gap:12px; }

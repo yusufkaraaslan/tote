@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
-const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json'];
+const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json', 'document-drafts.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -38,6 +38,7 @@ function validData(name, data) {
   if (!record(data)) return false;
   if (name === 'apps.json' || name === 'workspaces.json') return Array.isArray(data.list);
   if (name === 'update-schedule.json') return [6, 24].includes(data.intervalHours) && Number.isSafeInteger(data.lastCheckedAt) && data.lastCheckedAt >= 0;
+  if (name === 'document-drafts.json') return require('./documentVault').valid(data);
   if (name === 'tasks.json') return require('../host/taskData').valid(data);
   if (name === 'device-access.json') return require('../host/access').valid(data);
   if (name === 'views.json') return Object.values(data).every(record);
@@ -134,7 +135,15 @@ class ConfigStore {
     // Startup normalization and repeated settings saves must not erase the
     // previous distinct version just by writing the current value again.
     if (isDeepStrictEqual(current.data, serialized)) return;
-    replaceJson(file + '.bak', current.text, this.io);
+    // Saving, discarding and expiry must also revoke a recovery record
+    // from the previous version. Retain only still-live ciphertext there.
+    let previous = current.text;
+    if (name === 'document-drafts.json') {
+      const retained = new Set(serialized.rows.map(r=>r.id));
+      previous = JSON.stringify({...current.data,epoch:serialized.epoch,
+        rows:current.data.rows.filter(row=>retained.has(row.id))},null,2);
+    }
+    replaceJson(file + '.bak', previous, this.io);
     replaceJson(file, text, this.io);
   }
 
@@ -161,6 +170,9 @@ class ConfigStore {
 
   getApps() { return this.read('apps.json'); }
   saveApps(data) { this.write('apps.json', data); }
+
+  getDocumentDrafts() { return this.read('document-drafts.json'); }
+  saveDocumentDrafts(data) { this.write('document-drafts.json',data); }
 
   getTasks() { return this.read('tasks.json'); }
   saveTasks(data) { this.write('tasks.json',data); }

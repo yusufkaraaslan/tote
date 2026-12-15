@@ -65,7 +65,7 @@
         <span id="clock"></span>
       </div>
     </aside>
-    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="btn-search" aria-haspopup="dialog">Search</button><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
+    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="recovery-alert" hidden></button><button id="btn-search" aria-haspopup="dialog">Search</button><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
 
     <div id="main">
       <section id="agent-inbox" hidden aria-labelledby="inbox-title">
@@ -165,6 +165,7 @@
         <button class="ni" data-sec="spaces">Spaces</button>
         <button class="ni" data-sec="providers">Web providers</button>
         <button class="ni" data-sec="operations">Operations</button>
+        <button class="ni" data-sec="recovery">Recovery</button>
         <button class="ni" data-sec="agents">CLI agents</button>
         <button class="ni" data-sec="apps">Apps</button>
         <button class="ni" data-sec="devices">Devices</button>
@@ -243,6 +244,16 @@
           </div>
         </section>
 
+        <section class="sec" data-sec="recovery">
+          <h2>Document recovery</h2>
+          <p class="lede">Keep an encrypted copy of unsaved text on this computer for up to 24 hours after each edit. The first copy is made after a short typing pause. This includes documents from connected computers. Terminal input and web forms are excluded.</p>
+          <label class="set-row toggle-row">
+            <span class="grow"><span class="name">Protect unsaved documents</span><span class="sub">Requires a secure system keyring and a host with file revision checks. Up to 32 drafts of 1 MB each, within 12 MB of protected storage.</span></span>
+            <input type="checkbox" class="tgl" id="set-recovery" />
+          </label>
+          <div class="set-row"><span id="recovery-status" role="status" class="grow"></span><button id="recovery-refresh">Refresh</button></div>
+          <div id="recovery-list"></div>
+        </section>
         <section class="sec" data-sec="operations">
           <h2>Operations</h2>
           <p class="lede">Inbox collects requests from this computer and every computer you open in this window. You decide when to reply, share work or stop a session.</p>
@@ -434,6 +445,7 @@
   <script src="../shared/tasks.js"></script>
   <script src="../shared/taskBoard.js"></script>
   <script src="tasks.js"></script>
+  <script src="recovery.js"></script>
   <script src="deviceAccess.js"></script>
 </body>
 </html>

@@ -36,7 +36,8 @@ async function parent() {
     assert.equal(fs.readFileSync(file(dir,'Research'), 'utf8'), 'Research');
     assert.equal((await control.admin('local:status')).terminals, 1);
     assert(fs.existsSync(path.join(dir,'verified')));
-    console.log('Safety UI passed — delayed and conflicting edits, cancellation, hidden and stopped shells, multi-window Quit, host continuity.');
+    for (const suffix of ['', '.bak']) assert.equal(JSON.parse(fs.readFileSync(path.join(config,'document-drafts.json'+suffix),'utf8')).rows.length,0);
+    console.log('Safety UI passed — renderer crash, protected document recovery, delayed and conflicting edits, cancellation, hidden and stopped shells, multi-window Quit, host continuity.');
   } finally {
     await control.admin('local:stop', [{force:true}]).catch(() => {});
     control.close();
@@ -61,6 +62,11 @@ async function viewer() {
     }
     return fn(...args);
   });
+  const recovery = require('../src/main/documentVault');
+  const fakeStorage = require('./fixture-keyring')();
+  recovery.DocumentVault = class extends recovery.DocumentVault {
+    constructor(cfg,_service,options) { super(cfg,fakeStorage,options); }
+  };
   require('../src/main/main');
   await app.whenReady();
   async function until(check, why) {
@@ -103,6 +109,49 @@ async function viewer() {
   await wait("!!document.querySelector('.html-gate') && !document.querySelector('webview.doc-html')");
   await run("openDoc('release.txt')");
   await wait("!!document.querySelector('textarea.doc-src')");
+  await run("document.querySelector('#btn-settings').click();showSettingsSection('recovery');document.querySelector('#set-recovery').click()");
+  await wait("document.querySelector('#set-recovery').checked");
+  await run("document.querySelector('#btn-settings-close').click();layoutSync().flush()");
+  await input('Confidential draft for recovery');
+  const recoveryFile = path.join(dir,'profile','config','document-drafts.json');
+  const protectedRows = () => JSON.parse(fs.readFileSync(recoveryFile,'utf8')).rows.length;
+  await until(()=>protectedRows()===1,'copy protected on edit');
+  for (const suffix of ['', '.bak']) {
+    const encrypted = fs.readFileSync(recoveryFile+suffix,'utf8');
+    assert.doesNotMatch(encrypted,/Confidential|Atlas|release.txt/);
+  }
+  const crashed = new Promise(resolve=>win.webContents.once('render-process-gone',resolve));
+  // Terminate just the isolated renderer. forcefullyCrashRenderer also
+  // generates a huge desktop core dump on some Linux CI systems.
+  const rendererPid = win.webContents.getOSProcessId();
+  assert(rendererPid > 1 && rendererPid !== process.pid);
+  process.kill(rendererPid,'SIGKILL');
+  await crashed;
+  fs.writeFileSync(file(dir),'External change during crash');
+  assert.equal(protectedRows(),1);
+  const loaded = new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
+  win.webContents.reload();
+  await loaded;
+  await ready(win);
+  await wait("!document.querySelector('#recovery-alert').hidden && document.querySelector('textarea.doc-src')?.value==='External change during crash'");
+  await run("document.querySelector('#recovery-alert').click()");
+  await wait("!!document.querySelector('#recovery-list button')");
+  await run("document.querySelector('#recovery-list button').click()");
+  await wait("!!document.querySelector('.recovery-compare[open]')");
+  assert.deepEqual(await run("[...document.querySelectorAll('.recovery-compare textarea')].map(f=>f.value)"),['Confidential draft for recovery','External change during crash']);
+  if (process.env.TOTE_UI_EVIDENCE) {
+    await pause(200);
+    fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'recover-document.png'),(await win.webContents.capturePage()).toPNG());
+  }
+  await choose('restore');
+  await wait("!!document.querySelector('.doc-stale')");
+  await run('recheckDocs()');
+  assert(await run("document.querySelector('textarea.doc-src').value==='Confidential draft for recovery' && !!document.querySelector('.doc-stale')"));
+  assert.equal(disk(),'External change during crash');
+  await run('void saveDoc(wsDocs()[0].id)');
+  await choose('reload');
+  await wait("document.querySelector('textarea.doc-src')?.value==='External change during crash'");
+  await until(()=>protectedRows()===0,'discard releases protected document');
   await run("window.did = wsDocs()[0].id; window.original = docPane(did); window.build = tiles().id;");
   delay = 315;
   await input('Draft A');
@@ -186,13 +235,16 @@ async function viewer() {
   await ready(other);
   await wait("!!document.querySelector('textarea.doc-src')",other);
   await input('Different window',other);
+  await until(()=>protectedRows()===2,'both windows protected');
   app.quit();
   await choose('discard');
   await choose('cancel',other);
   await wait('!document.body.inert && isDirty(did)');
   assert(await run("document.querySelector('textarea.doc-src').value === 'Different window'",other));
+  assert.equal(protectedRows(),2,'a canceled quit keeps both copies');
   other.close(); await choose('discard',other);
   await until(() => other.isDestroyed(),'second viewer closes');
+  await until(()=>protectedRows()===1,'discarded viewer removed its own copy');
   await input('Save before quitting');
   fs.writeFileSync(path.join(dir,'verified'),'1');
   app.quit();

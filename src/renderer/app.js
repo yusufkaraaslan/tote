@@ -1262,6 +1262,7 @@ async function retargetDoc(leaf, rel) {
   if (!doc) return;
   if (docState(doc.id)?.saving) { toast('Wait for this save to finish.', 'error'); return; }
   if (isDirty(doc.id) && !confirm('"' + doc.path + '" has unsaved changes.\nDiscard them?')) return;
+  window.DocumentRecovery?.forget(docState(doc.id));
   doc.path = rel;
   doc.mode = 'view';
   state.docs.delete(doc.id);
@@ -1603,7 +1604,13 @@ function docSourceEl(id) {
   ta.setAttribute('aria-label', 'Editing ' + st.path);
   ta.spellcheck = false;
   ta.value = st.text;
-  ta.addEventListener('input', () => { st.text = ta.value; updateDocHead(id); });
+  const key = state.deviceKey, wsId = state.workspaces.active;
+  ta.addEventListener('input', () => {
+    if (sliceFor(key)?.docs.get(id)!==st) return;
+    st.text = ta.value;
+    window.DocumentRecovery?.edit(id,st,key,wsId);
+    if (key===state.deviceKey) updateDocHead(id);
+  });
   return ta;
 }
 
@@ -1657,7 +1664,7 @@ async function recheckDocs() {
     if (!current()) continue;
     const moved = st.base && res.base && res.base.target !== st.base.target;
     if (isDirty(doc.id)) {
-      if (moved || res.text !== st.savedText) {
+      if (moved || res.text !== st.savedText || st.recoveredFrom && res.base?.revision!==st.recoveredFrom) {
         if (!st.conflict || st.conflict.file?.base?.revision !== res.base?.revision ||
             st.conflict.file?.base?.target !== res.base?.target)
           noteConflict(doc.id, res, moved ? 'target' : 'changed');
@@ -1730,6 +1737,7 @@ function docGoneEl(id) {
 // Forget a doc instance. The pane element and the tree leaf are handled by
 // closePane, which is the only caller -- the same contract closeTabInstance has.
 function closeDocInstance(id) {
+  window.DocumentRecovery?.forget(docState(id));
   const list = wsDocs();
   const i = list.findIndex((d) => d.id === id);
   if (i >= 0) list.splice(i, 1);
@@ -3603,6 +3611,7 @@ function showSettingsSection(sec) {
   for (const x of document.querySelectorAll('#set-content .sec')) x.classList.toggle('active', x.dataset.sec === sec);
   if (sec === 'devices') { renderDevicesSection(); window.DevicePermissions?.refresh(); }
   if (sec === 'diagnostics') refreshDiagnostics();
+  if (sec === 'recovery') window.DocumentRecovery?.refresh();
   if (sec === 'about') {
     $('#set-version-notice').textContent = state.device?.versionNotice || '';
     refreshHostStatus();

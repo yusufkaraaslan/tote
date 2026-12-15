@@ -105,6 +105,7 @@ async function reviewConflict(id) {
     return false;
   }
   if (action === 'reload') {
+    window.DocumentRecovery?.forget(st);
     state.docs.delete(id);
     await loadDoc(id);
     return false;
@@ -139,6 +140,8 @@ async function saveDoc(id, {approved, recreate = false} = {}) {
       }
       st.savedText = text;
       st.base = result.base;
+      delete st.recoveredFrom;
+      window.DocumentRecovery?.saved(st);
       st.conflict = null;
       const wasGone = st.gone;
       st.gone = false;

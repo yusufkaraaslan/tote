@@ -1,0 +1,96 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const {ConfigStore} = require('../src/main/config');
+const {DocumentVault,TTL} = require('../src/main/documentVault');
+const keyring = require('./fixture-keyring');
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tote-vault-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const cfg = new ConfigStore({getPath:()=>dir});
+  const service = keyring(), clock = {time:Date.now()};
+  const vault = new DocumentVault(cfg,service,{platform:'linux',now:()=>clock.time});
+  for (const key of ['a','b']) vault.register(key);
+  const status = ()=>vault.run('a',{op:'status'});
+  const enable = async()=> (await vault.run('a',{op:'enable',epoch:''})).epoch;
+  const draft = ()=>({id:randomUUID(),docId:'file-instance',key:'secret-address',wsId:'my-project',
+    computer:'Studio',workspace:'My private project',path:'secret-file.txt',text:'Sensitive statement',
+    base:{target:'a'.repeat(64),revision:'b'.repeat(64)}});
+  const put = (epoch,value,window='a')=>vault.run(window,{op:'put',id:value.id,epoch,value});
+  const file = path.join(cfg.getDir(),'document-drafts.json');
+  const files = ()=>[file,file+'.bak'].map(f=>fs.readFileSync(f,'utf8'));
+  return {vault,status,enable,put,cfg,service,files,draft,clock};
+}
+test('recovery is opt-in, rejects insecure backends and accepts no identity-free drafts',async t=>{
+  const {vault,enable,status,put,draft,service,files}=fixture(t);
+  assert.equal((await status()).enabled,false);
+  await assert.rejects(put('',draft()));
+  service.backend='basic_text';
+  await assert.rejects(enable(),/Secure/);
+  service.backend='unknown';
+  await assert.rejects(enable(),/Secure/);
+  service.backend='kwallet6'; service.available=false;
+  await assert.rejects(enable(),/Secure/);
+  service.available=true;
+  const epoch=await enable();
+  await assert.rejects(put(epoch,{...draft(),base:undefined}),/revision/);
+  await assert.rejects(put(epoch,{...draft(),text:'å'.repeat(1024*1024)}),/1 MB/);
+  await put(epoch,draft());
+  await vault.run('b',{op:'disable',epoch});
+  await assert.rejects(put(epoch,draft()));
+  assert(files().every(f=>!JSON.parse(f).rows.length && !JSON.parse(f).epoch));
+});
+test('concurrent drafts share no plaintext on disk and only a crashed renderer releases a protected copy',async t=>{
+  const {vault,status,enable,draft,files,put}=fixture(t);
+  const epoch=await enable(), one=draft(),two=draft();
+  await Promise.all([put(epoch,one),put(epoch,two,'b')]);
+  assert.equal((await status()).active,2);
+  for (const raw of files()) assert.doesNotMatch(raw,/Sensitive|secret-|private|file-instance|my-project/);
+  await assert.rejects(put(epoch,one,'b'),/another window/);
+  vault.release('b');
+  let result=await status();
+  assert.equal(result.active,1);
+  assert.equal(result.recovered.length,1);
+  assert.equal(result.recovered[0].id,two.id);
+  const meta={epoch,...result.recovered[0]};
+  assert.deepEqual(await vault.run('a',{...meta,op:'read'}),two);
+  vault.register('b');
+  await vault.run('b',{op:'claim',...meta});
+  await assert.rejects(vault.run('a',{op:'discard',...meta}),/another window/);
+  vault.release('b',true);
+  assert(files().every(f=>!f.includes(two.id)));
+  await vault.run('a',{op:'saved',id:one.id,epoch});
+  assert(files().every(f=>!JSON.parse(f).rows.length));
+});
+test('storage failures keep older ciphertext, old keys fail visibly, expiry also removes the backup',async t=>{
+  const {vault,status,enable,draft,files,put,cfg,clock}=fixture(t);
+  const epoch=await enable(), value=draft();
+  await put(epoch,value,'b');
+  const write=cfg.saveDocumentDrafts.bind(cfg);
+  cfg.saveDocumentDrafts=()=>{throw Error('disk full');};
+  await assert.rejects(put(epoch,{...value,text:'should not commit'},'b'),/disk full/);
+  cfg.saveDocumentDrafts=write;
+  vault.release('b');
+  const [meta]=(await status()).recovered;
+  const wrongKey=new DocumentVault(cfg,keyring());
+  wrongKey.register('c');
+  await assert.rejects(wrongKey.run('c',{op:'read',epoch,...meta}),/unlock/);
+  assert.deepEqual(await vault.run('a',{op:'read',epoch,...meta}),value);
+  clock.time+=TTL;
+  assert.deepEqual((await status()).recovered,[]);
+  assert(files().every(f=>!f.includes(value.id)));
+});
+test('a delayed keyring operation cannot recreate a disabled or closed document',async t=>{
+  const {vault,enable,service,files,put,draft}=fixture(t);
+  const epoch=await enable();
+  let release,started;
+  const entered=new Promise(r=>started=r);
+  service.encryptStringAsync=async()=>{started();return new Promise(r=>release=r);};
+  const pending=put(epoch,draft(),'b');
+  await entered;
+  vault.release('b',true);
+  release(Buffer.alloc(64));
+  await assert.rejects(pending,/viewer closed/);
+  assert(files().every(f=>!JSON.parse(f).rows.length));
+});

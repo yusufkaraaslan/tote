@@ -57,6 +57,7 @@ function forgetSpacePanes(id) {
   }
   for (const doc of state.views[id]?.docs || []) {
     destroyPaneEl(paneKey({kind:'doc',ref:doc.id}));
+    window.DocumentRecovery?.forget(docState(doc.id));
     state.docs.delete(doc.id);
   }
   delete state.views[id];

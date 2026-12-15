@@ -3,7 +3,7 @@
 // consent tokens, never the contents of the editor buffers.
 const { randomUUID } = require('node:crypto');
 
-function createCloseGuard({quit, blocked, timeout = 15000}) {
+function createCloseGuard({quit, blocked, timeout = 15000, onClosed=()=>{}}) {
   const ready = new Map(), windows = new Map();
   let active;
   function release() {
@@ -50,6 +50,7 @@ function createCloseGuard({quit, blocked, timeout = 15000}) {
     wc.on('render-process-gone', forget);
     wc.on('did-start-navigation', e => { if (e.isMainFrame && !e.isSameDocument) forget(); });
     win.on('closed', () => {
+      onClosed(id,!!active?.approved && active.viewers.includes(win));
       forget();
       windows.delete(id);
       if (active?.approved && active.viewers.every(w => w === win || w.isDestroyed())) {

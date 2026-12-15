@@ -91,6 +91,9 @@ test('target, manual input, lifecycle, consent and revision races invalidate del
   observe(session.meta,'permission');
   await assert.rejects(send(preview),/previous turn/);
   session.meta.attention = null;
+  await assert.rejects(op(task,'prepare'),/previous turn/,'dismissing an Inbox item cannot authorize a task');
+  observe(session.meta,'review');
+  session.meta.attention = null;
   await output('\x1b[?2004l');
   await assert.rejects(op(task,'prepare'),/protected paste/);
   await output('\x1b[?2004h');

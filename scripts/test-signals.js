@@ -43,16 +43,24 @@ test('only fixed events reach a private per-session sink and hooks give no permi
     assert.equal(meta.signaling,true);
     emit('UserPromptSubmit'); assert.equal(Inbox.kind(meta),'working');
     emit('PermissionRequest'); assert.equal(Inbox.kind(meta),'permission');
+    const first = meta.attention.id;
+    observe(meta,'permissionHint'); assert.equal(meta.attention.id,first);
+    emit('PermissionRequest'); assert.notEqual(meta.attention.id,first);
     const request = meta.attention.id;
-    emit('PermissionRequest'); assert.equal(meta.attention.id,request);
+    assert.equal(meta.permission.id,request);
     observe(meta,'answered'); assert.equal(meta.attention.id,request);
     if (source === 'claude') {
       assert.equal(hooks.PostToolUse[0].matcher,'^AskUserQuestion$');
       emit('PreToolUse'); assert.equal(Inbox.kind(meta),'reply');
       emit('Notification'); assert.equal(Inbox.kind(meta),'reply');
       emit('PostToolUse'); assert.equal(Inbox.kind(meta),'working');
+      const filter = new RegExp(hooks.PermissionRequest[0].matcher);
+      assert(!filter.test('AskUserQuestion') && filter.test('Write'));
+      emit('PreToolUse'); emit('PermissionRequest');
+      assert.equal(Inbox.kind(meta),'permission','a different permission must win over an old question');
     }
     emit('Stop'); assert.equal(Inbox.kind(meta),'review');
+    assert.equal(meta.permission,undefined);
     if (source === 'claude') { emit('StopFailure'); assert.equal(Inbox.kind(meta),'failed'); }
     assert.doesNotMatch(fs.readFileSync(sink.file,'utf8'),/prompt|private/);
     const previous = meta.attention;

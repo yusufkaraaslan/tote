@@ -2562,7 +2562,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   const send = (d) => {
     if (entry.alive && !entry.readOnly && !entry.accessPending) {
       if (!entry.controlsSize) pushTermSize(entry, { claim: true });
-      tote.ptyWrite(sid, d, deviceKey);
+      tote.ptyWrite(sid, d, deviceKey, entry.runId);
     }
   };
   term.onData((d) => {

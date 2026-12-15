@@ -183,7 +183,7 @@ class Tasks {
     const session = this.host.operations.session(ctx,{...task.agent,wsId:task.wsId});
     if (!session.meta.alive || !session.meta.taskInput || session.meta.taskScope !== task.scope || !session.subs.has(ctx.viewer.id))
       throw Error('Reopen the assigned agent and wait for its terminal to connect.');
-    if (session.meta.working || session.meta.attention)
+    if (session.meta.working || session.meta.attention || session.meta.permission)
       throw Error('Check the agent’s current request or finish reviewing its previous turn first.');
     if (!session.mirror.modes.bracketedPasteMode)
       throw Error('This terminal is not accepting protected paste. Review the terminal and copy the prompt manually.');
@@ -210,7 +210,7 @@ class Tasks {
     const input = {id:task.agent.id,runId:task.agent.runId,wsId:task.wsId,attentionId:null,
       data:'\x1b[200~'+message+'\x1b[201~\r',inputId:ticket.token};
     let reserved;
-    await this.host.sessions.submit(input,viewer,() => {
+    await this.host.sessions.submit(input,ctx.viewer,() => {
       const fresh = this.cfg.getTasks();
       const current = item(fresh.tasks,task.id,task.revision);
       if (this.destination(ctx,fresh,current)!==s || !valid() || Model.prompt(current)!==message)

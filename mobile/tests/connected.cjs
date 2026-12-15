@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
-async function answerFromPhone({ folder, primary, studio }) {
+async function answerFromPhone({ folder, primary, studio, changeMenu }) {
   const { buildPhone } = await import('./fixture.mjs');
   await buildPhone(folder, { '100.64.1.2':primary.wss.address().port, '100.64.1.3':studio.wss.address().port });
   const win = new BrowserWindow({ width:390, height:844, useContentSize:true, autoHideMenuBar:true, show:false,
@@ -37,6 +37,30 @@ async function answerFromPhone({ folder, primary, studio }) {
   try {
     await win.loadFile(path.join(folder,'index.html'));
     await until("document.querySelectorAll('#inbox-attention button').length===1 && document.querySelectorAll('#inbox-sessions button').length===4");
+    if (changeMenu) {
+      assert.match(await run("document.querySelector('#inbox-attention').textContent"),/Save migrationPermission requested/);
+      await run("document.querySelector('#inbox-attention button').click()");
+      await until(ready+" && !document.getElementById('choice-review').disabled && document.getElementById('choice-review').offsetHeight");
+      await until("document.getElementById('terminal-text').textContent.includes('migration.test.js')");
+      assert(await run("document.getElementById('send').disabled && !document.getElementById('composer').offsetHeight"));
+      await capture('handoff-phone-menu');
+      const open = () => run("document.getElementById('choice-review').click()");
+      const choose = () => run("document.getElementById('choice-send').click();document.getElementById('choice-send').click()");
+      await open();
+      await until("document.getElementById('choice-screen').textContent.includes('❯ 1. Yes')");
+      await changeMenu();
+      await choose();
+      await until("!document.getElementById('choice-review').disabled && document.getElementById('notice').textContent.includes('Review the current permission')");
+      await open();
+      await until("document.getElementById('choice-dialog').open && document.getElementById('choice-screen').textContent.includes('❯ 2. No')");
+      await capture('handoff-phone-choice');
+      await choose();
+      await until("document.getElementById('choice-review').textContent==='Check status' && !document.getElementById('choice-review').disabled");
+      assert.deepEqual(sent.filter(m=>m.m==='pty:submit').map(m=>m.a[0].data),['\r','\r']);
+      assert(!sent.some(m=>['pty:write','pty:resize','pty:spawn','views:save','views:patch'].includes(m.m)));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     assert.match(await run("document.querySelector('#inbox-attention').textContent"),/Save migrationNeeds replyGame prototype · Studio PC/);
     await capture('handoff-phone-inbox');
     await run("document.querySelector('#inbox-attention button').click()");

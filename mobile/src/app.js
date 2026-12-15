@@ -7,6 +7,7 @@ import { createRecovery } from './draftRecovery.js';
 import { createPhoneChrome } from './phoneChrome.js';
 import { createNavigation } from './navigation.js';
 import { createFileBrowser } from './files.js';
+import { createPermissionChoice } from './permissionChoice.js';
 import { createInbox, requestLabel } from './inbox.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
@@ -183,6 +184,7 @@ function rememberDraft() {
   });
   renderDraftCount();
 }
+const permissionChoice = createPermissionChoice({refresh, notice:notify, sending, controls});
 const chrome = createPhoneChrome({key:inputKey, onInput:() => { rememberDraft(); controls(); }});
 function fitDraft() {
   const d = $('draft'), follow = followingOutput();
@@ -213,10 +215,16 @@ function controls() {
   $('request-action').disabled = !ready || busy || inputBlocked() || requestPending;
   $('request-action').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
   $('request-status').hidden = $('request-action').hidden;
-  $('request-status').textContent = request ? requestLabel(request) : '';
+  const menu = request?.alive && request.permission;
+  $('request-status').textContent = menu ? (menu.sentAt ? 'Awaiting agent' : 'Permission requested') : request ? requestLabel(request) : '';
   const writable = ready && !busy && !inputBlocked() && !closing.has(inputKey()) && pane?.kind === 'term' && pane.session?.alive && attached === pane.ref;
-  $('send').disabled = !writable || sending.has(inputKey()) || !$('draft').value.trim();
-  document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
+  const enabled = writable && !sending.has(inputKey());
+  $('send').disabled = !enabled || !!menu || !$('draft').value.trim();
+  document.querySelectorAll('[data-key]').forEach(b => b.disabled = !enabled || !!menu);
+  permissionChoice.render(menu && !restricted ? {
+    client, key:inputKey(), writable:enabled, sent:!!menu.sentAt,
+    request:{id:pane.ref, wsId, runId:request.runId, permissionId:menu.id, attentionId:request.attention?.id ?? null},
+  } : null);
   renderNavigation();
   $('find').disabled = !ready || busy || (restricted && (pane?.kind !== 'term' || !term));
   $('tasks').disabled = $('changes').disabled = !ready || busy || restricted;
@@ -418,7 +426,7 @@ const navigation = createNavigation({
 function renderNavigation() {
   chrome.render({title:pane?.title, group:group?.name, workspace:spaces.find(w => w.id === wsId)?.name || 'Connecting…',
     computer:selectedDevice?.name, kind:pane?.kind, observing:inputBlocked(), ready:ready && !busy,
-    attention:pane?.session?.attention, request:$('request-status').textContent,
+    attention:pane?.session?.permission || pane?.session?.attention, request:$('request-status').textContent,
     access:$('terminal-access').hidden ? '' : $('terminal-access').textContent});
   if (restricted) $('quick-files').hidden = true;
   $('pane-label').textContent = pane?.title || 'No terminal selected';
@@ -669,6 +677,8 @@ $('request-action').onclick = async () => {
 async function writeInput(data, composed = false) {
   if (!ready || busy || inputBlocked() || closing.has(inputKey()) || !pane?.session?.alive || attached !== pane.ref) throw new Error('Terminal is not ready. Your draft is kept on the phone.');
   const s = pane.session, c = client;
+  if (s.permission && (composed || !['\x1b','\x1b[A','\x1b[B'].includes(data) || s.permission.sentAt))
+    throw Error('Review this permission menu before sending input.');
   if (composed && s.confirmedInput && s.runId) {
     const inputId = crypto.randomUUID();
     const result = await c.call('pty:submit', [{id:attached, data, wsId, runId:s.runId, inputId, attentionId:s.attention?.id ?? null}]);
@@ -682,7 +692,13 @@ async function writeInput(data, composed = false) {
       }
       refresh().catch(e => notify(e.message));
     }
-  } else await c.call('pty:write', [{ id:attached, data, runId:s.runId }]);
+  } else {
+    try { await c.call('pty:write', [{id:attached, data, runId:s.runId, permissionId:s.permission?.id ?? null}]); }
+    catch (error) {
+      if (client === c) refresh().catch(()=>{});
+      throw error;
+    }
+  }
 }
 async function hideHere() {
   if (busy || !ready || closing.has(inputKey()) || sending.has(inputKey()) || pane?.kind!=='term' || !pane.session?.alive) return;
@@ -822,6 +838,7 @@ $('composer').onsubmit = async e => {
       recovery.edit(key,text,{...current,uncertain:true});
       recovery.flush().catch(() => {});
     }
+    refresh().catch(()=>{});
     notify(e.message + ' Input may have reached the host. Check before resending.');
   }
   sending.delete(key); controls();
@@ -1269,7 +1286,8 @@ async function init() {
     }
   });
   await App.addListener('backButton', () => {
-    if ($('phone-alerts').open) $('phone-alerts').close();
+    if ($('choice-dialog').open) permissionChoice.cancel();
+    else if ($('phone-alerts').open) $('phone-alerts').close();
     else if (phoneClose.open) phoneClose.close('cancel');
     else if ($('phone-hidden').open) $('phone-hidden').close();
     else if (finder?.dialog.open) finder.dialog.close();

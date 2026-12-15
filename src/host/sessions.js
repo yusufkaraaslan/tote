@@ -12,12 +12,23 @@
 // be placed and fitted first, so the pty starts at its real size), and a
 // counter restarting at 1 every run would let a stale leaf from the last run
 // mount a brand-new session that happens to reuse its number.
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { Terminal } = require('@xterm/headless');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 
 const SID = /^[A-Za-z0-9_-]{1,64}$/;
 const SCROLLBACK = 5000;     // matches desktop and Android viewer options
+
+function screenHash(s) {
+  return createHash('sha256').update(s.ser.serialize({scrollback:0})).digest('hex');
+}
+
+function currentChoice(s, viewerId, token) {
+  const ticket = s.choices.get(viewerId);
+  return s.meta.permission && ticket && ticket.token === token &&
+    ticket.permissionId === s.meta.permission.id && ticket.epoch === s.inputEpoch &&
+    ticket.expires >= Date.now() && ticket.screen === screenHash(s);
+}
 
 class Sessions {
   // deliver(viewerId, event, payload) -- the host routes it to that viewer.
@@ -66,7 +77,7 @@ class Sessions {
       meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), startedAt:Date.now(),
               agentSource:signals?.source, confirmedInput:true, alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
       ptyId: null, mirror, ser, signals,
-      submitted:new Set(), pendingWrites:new Set(),
+      submitted:new Set(), pendingWrites:new Set(), choices:new Map(),
       subs: new Set(viewerId ? [viewerId] : []),
       pending: new Map(),    // viewerId -> token, cancels stale attach callbacks
       sizeOwner: viewerId || null,
@@ -111,6 +122,8 @@ class Sessions {
     s.signals?.drain(s.meta);
     s.signals?.close();
     s.meta.alive = false;
+    delete s.meta.permission;
+    s.choices.clear();
     s.meta.endedAt = Date.now();
     s.meta.working = false;
     s.meta.exitCode = exitCode;
@@ -132,6 +145,7 @@ class Sessions {
   setAccess(sid, viewerId, mode) {
     const s = this.map.get(sid);
     if (!s || !(s.subs.has(viewerId) || s.pending.has(viewerId))) throw Error('Attach to this terminal first');
+    s.choices.delete(viewerId);
     if (mode === 'observe') {
       s.observers.add(viewerId);
       if (s.sizeOwner === viewerId) s.sizeOwner = null;
@@ -152,6 +166,7 @@ class Sessions {
     if (!s) throw new Error('No such session: ' + sid);
     if (runId !== undefined && runId !== s.meta.runId) throw Error('The session changed. Open the new session explicitly.');
     const token = {};
+    s.choices.delete(viewerId);
     s.subs.delete(viewerId);
     s.pending.set(viewerId, token);
     if (readOnly) this.setAccess(sid, viewerId, 'observe');
@@ -170,6 +185,7 @@ class Sessions {
   detach(sid, viewerId) {
     const s = this.map.get(sid);
     if (!s) return;
+    s.choices.delete(viewerId);
     s.subs.delete(viewerId);
     s.pending.delete(viewerId);
     if (s.sizeOwner === viewerId) {
@@ -202,10 +218,59 @@ class Sessions {
     }
   }
 
+  // Review one current permission menu, never infer a decision from its text.
+  // No screen text enters the Inbox, the task store, diagnostics or the ticket.
+  reviewChoice(request, viewer) {
+    const {id:viewerId} = viewer;
+    const s = this.map.get(request?.id);
+    const check = (attaching = false) => {
+      this.assertWritable(s,viewerId);
+      s?.signals?.drain(s.meta);
+      if (!s?.meta.alive || !s.meta.permission ||
+          s.meta.permission.id !== request.permissionId || s.meta.runId !== request.runId ||
+          s.meta.wsId !== request.wsId || viewer.wsId !== request.wsId || viewer.readOnly ||
+          this.map.get(request.id) !== s || (!s.subs.has(viewerId) && !(attaching && s.pending.has(viewerId))))
+        throw Error('Permission request changed. Review the current terminal.');
+    };
+    check(true); // A queued attach must have completed by the parser barrier below.
+    if (s.pendingWrites.size >= 8) throw Error('Wait for pending terminal messages.');
+    return new Promise((resolve,reject)=>{
+      s.pendingWrites.add(reject);
+      s.mirror.write('',()=>{
+        if (!s.pendingWrites.delete(reject)) return;
+        try {
+          check();
+          // Some CLIs return to the prompt after a refusal without emitting
+          // a lifecycle hook. Only an explicit screen review can resume typing.
+          // This path never writes to the PTY, even when the draft is nonempty.
+          if (request.resumeToken !== undefined) {
+            if (!currentChoice(s, viewerId, request.resumeToken))
+              throw Error('The terminal changed. Review it again before resuming.');
+            s.choices.clear();
+            if (s.meta.attention?.id === s.meta.permission.id) s.meta.attention = null;
+            delete s.meta.permission;
+            return resolve({resumed:true});
+          }
+          const token = randomUUID(), buffer = s.mirror.buffer.active, lines = [];
+          for (let i=buffer.length-1; i>=buffer.baseY && lines.length<80; i--) {
+            const line = buffer.getLine(i)?.translateToString(true) || '';
+            if (line || lines.length) lines.unshift(line);
+          }
+          const screen = lines.join('\n').slice(-16000);
+          if (!screen.trim()) throw Error('Wait for the permission menu to appear.');
+          s.choices.set(viewerId,{token,permissionId:request.permissionId,
+            epoch:s.inputEpoch,screen:screenHash(s),expires:Date.now()+60000});
+          resolve({token,screen,sent:!!s.meta.permission.sentAt});
+        } catch (error) { reject(error); }
+      });
+    });
+  }
+
   // Submit is the acknowledged path for a whole composed message. Require
   // the exact run and workspace through the parser barrier. Never enqueue
   // input again on a reconnect, even if the previous receipt was lost.
-  submit(request, viewerId, beforeWrite) {
+  submit(request, viewer, beforeWrite) {
+    const {id:viewerId} = viewer;
     const {id,wsId,runId,data,inputId,attentionId} = request || {};
     const s = this.map.get(id);
     if (!s || !SID.test(inputId) || typeof inputId !== 'string' || inputId.length < 12 ||
@@ -215,8 +280,13 @@ class Sessions {
       this.assertWritable(s,viewerId);
       s.signals?.drain(s.meta);
       if (this.map.get(id) !== s || !s.meta.alive || s.ptyId === null || s.meta.runId !== runId ||
-          s.meta.wsId !== wsId || (!s.subs.has(viewerId) && !s.pending.has(viewerId)))
+          s.meta.wsId !== wsId || viewer.wsId !== wsId || viewer.readOnly || (!s.subs.has(viewerId) && !s.pending.has(viewerId)))
         throw Error('The terminal changed. Reopen it before sending.');
+      if (s.meta.permission || request.choiceToken !== undefined) {
+        if (s.meta.permission?.sentAt || data !== '\r' ||
+            !currentChoice(s, viewerId, request.choiceToken))
+          throw Error('Review the current permission menu before sending Enter.');
+      }
       if (attentionId !== undefined && (s.meta.attention?.id ?? null) !== attentionId)
         throw Error('The agent request changed. Review it before sending.');
     };
@@ -231,9 +301,11 @@ class Sessions {
         if (!s.pendingWrites.delete(reject)) return;
         try {
           check();
+          if (s.meta.permission) s.choices.clear();
           beforeWrite?.(s);
           s.inputEpoch++;
           if (this.ptys.write(s.ptyId,data) === false) throw Error('Terminal exited before the message was sent.');
+          if (s.meta.permission) s.meta.permission.sentAt = Date.now();
           if (s.meta.attention) s.meta.attention.sentAt = Date.now();
           resolve({accepted:true,inputId});
         } catch (error) { reject(error); }
@@ -241,7 +313,7 @@ class Sessions {
     });
   }
 
-  write(sid, data, viewerId, runId) {
+  write(sid, data, viewerId, runId, permissionId) {
     const s = this.map.get(sid);
     if (runId !== undefined && s?.meta.runId !== runId) throw Error('The terminal changed. Reopen it before sending.');
     this.assertWritable(s, viewerId);
@@ -252,6 +324,13 @@ class Sessions {
     return new Promise((resolve, reject) => s.mirror.write('', () => {
       if (s.observers.has(viewerId)) return reject(Error('Terminal is read-only. Take control first.'));
       if (this.map.get(sid) === s && s.ptyId !== null) {
+        // Desktop key events are deliberate. A phone command or pasted
+        // message must never press Enter on a newly arrived approval menu.
+        if (permissionId !== undefined || (typeof data==='string' && /[\r\n]/.test(data))) s.signals?.drain(s.meta);
+        if (permissionId !== undefined && (s.meta.permission?.id ?? null) !== permissionId)
+          return reject(Error('Permission request changed. Review the terminal first.'));
+        if (s.meta.permission && /[\r\n]/.test(data) && (permissionId !== undefined || data.length > 1))
+          return reject(Error('Review the current permission menu before sending Enter.'));
         s.inputEpoch++;
         this.ptys.write(s.ptyId, data);
       }

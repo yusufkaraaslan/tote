@@ -16,11 +16,14 @@
       Stop:[entry('review')],
     };
     if (source === 'claude') {
+      // Claude also emits PermissionRequest for its free-text question UI.
+      // A different tool asking for permission must win over a previous question.
+      hooks.PermissionRequest = [entry('permission','^(?!AskUserQuestion$).*')];
       hooks.PreToolUse = [entry('reply','^AskUserQuestion$')];
       hooks.PostToolUse = [entry('answered','^AskUserQuestion$')];
       hooks.PostToolUseFailure = [entry('answered','^AskUserQuestion$')];
       hooks.Notification = [
-        entry('permission','^permission_prompt$'),
+        entry('permissionHint','^permission_prompt$'),
         entry('reply','^(elicitation_dialog|elicitation_url_dialog)$'),
         entry('answered','^(elicitation_complete|elicitation_response)$'),
       ];

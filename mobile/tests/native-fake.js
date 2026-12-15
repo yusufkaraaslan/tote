@@ -72,7 +72,17 @@ export function socketFactory(url){
         break;
       }
       case 'ops:action': sessions[0].attention=m.a[0].type==='mark'?{id:'manual',kind:'review',manual:true}:null;r={ok:true};break;
+      case 'pty:choice':
+        if (m.a[0].resumeToken) {
+          delete sessions[0].permission;
+          sessions[0].attention=null;
+          r={resumed:true};
+        } else r={token:'ticket-choice',sent:!!sessions[0].permission?.sentAt,
+          screen:sessions[0].permission?.sentAt ? 'Choice received. Return to typing.' :
+            'Create <sample.txt>?\n\n  1. Yes\n❯ 2. No\n\nEsc to cancel'};
+        break;
       case 'pty:submit':
+        if (sessions[0].permission) sessions[0].permission.sentAt=Date.now();
         r={accepted:true,inputId:m.a[0].inputId};
         if(sessions[0].attention)sessions[0].attention.sentAt=Date.now();
         if(state.dropReceipt){state.dropReceipt=false;queueMicrotask(()=>socket.onclose());return;}
@@ -162,4 +172,8 @@ export const Alerts={
   show:async message=>{(state.alerts ||= []).push(message);return {granted:!!state.allowAlerts};},
   clear:async()=>{},
 };
-window.agentEvent=event=>{sessions[0].attention=event;};
+window.agentEvent=event=>{
+  sessions[0].attention=event;
+  if (event?.kind==='permission') sessions[0].permission={id:event.id};
+  else delete sessions[0].permission;
+};

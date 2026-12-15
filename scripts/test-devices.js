@@ -424,6 +424,73 @@ describe('viewers', () => {
     } finally { h.cleanup(); }
   });
 
+  test('a permission menu requires an explicit one-use choice on the same live screen', async () => {
+    const h = hostHarness();
+    const call = (id,m,...args)=>h.host.call(m,id,args);
+    try {
+      for (const id of ['desk','phone','other']) h.host.addViewer({id,send() {}});
+      const {runId} = await call('desk','pty:spawn',{sid:'agent',profileId:'sh',cols:100,rows:30});
+      const session = h.host.sessions.map.get('agent');
+      const report = event=>require('../src/host/signals').observe(session.meta,event);
+      report('permission');
+      h.ptys.out(1,'Create sample.txt?\r\n> Yes\r\n  No');
+      await call('phone','pty:attach','agent');
+      await call('other','pty:attach','agent');
+      await new Promise(resolve=>session.mirror.write('',resolve));
+      const req = () => ({id:'agent',wsId:'a',runId,permissionId:session.meta.permission.id,
+        attentionId:session.meta.attention?.id ?? null,inputId:require('node:crypto').randomUUID()});
+      const review = ()=>call('phone','pty:choice',req());
+      const choose = (ticket,who='phone',data='\r')=>call(who,'pty:submit',{...req(),choiceToken:ticket.token,data});
+      await assert.rejects(call('phone','pty:submit',{...req(),data:'Wait\r'}),/permission menu/);
+      await assert.rejects(call('phone','pty:write',{...req(),data:'\r'}),/permission menu/);
+      await assert.rejects(call('phone','pty:write',{id:'agent',data:'Wait\r'}),/permission menu/);
+      await assert.rejects(call('phone','pty:write',{...req(),permissionId:null,data:'\r'}),/changed/);
+      const ticket = await review();
+      assert.match(ticket.screen,/Create sample.txt/);
+      await assert.rejects(choose(ticket,'other'),/permission menu/);
+      await assert.rejects(choose(ticket,'phone','Y\r'),/permission menu/);
+      h.ptys.out(1,'\r\nThe selected option changed.');
+      await assert.rejects(choose(ticket),/permission menu/);
+      const moved = await review();
+      await call('desk','pty:write',{id:'agent',data:'\x1b[B'});
+      await assert.rejects(choose(moved),/permission menu/);
+      const expired = await review();
+      session.choices.get('phone').expires = 0;
+      await assert.rejects(choose(expired),/permission menu/);
+      const changed = await review();
+      report('permission');
+      await assert.rejects(choose(changed),/permission menu/);
+      await call('phone','ops:action',{...req(),type:'acknowledge'});
+      await assert.rejects(call('phone','pty:submit',{...req(),data:'Wait\r'}),/permission menu/);
+      const detached = await review();
+      await call('phone','pty:detach',{id:'agent'});
+      await call('phone','pty:attach','agent');
+      await assert.rejects(choose(detached),/permission menu/);
+      const prior = await review();
+      const pending = choose(prior);
+      h.host.viewers.get('phone').wsId='b';
+      await assert.rejects(pending,/terminal changed/);
+      await assert.rejects(review(),/changed/);
+      h.host.viewers.get('phone').wsId='a';
+      const current = await review();
+      assert.equal((await choose(current)).accepted,true);
+      await assert.rejects(choose(current),/permission menu/);
+      const waiting = await review();
+      assert.equal(waiting.sent,true);
+      await assert.rejects(choose(waiting),/permission menu/);
+      h.ptys.out(1,'\r\nPermission declined.');
+      const resume = ticket=>call('phone','pty:choice',{...req(),resumeToken:ticket.token});
+      await assert.rejects(resume(waiting),/changed/);
+      assert.deepEqual(await resume(await review()),{resumed:true});
+      assert.equal(session.meta.permission,undefined);
+      await assert.rejects(call('phone','pty:choice',{id:'agent',runId,wsId:'a',permissionId:'invalid'}),/changed/);
+      assert.deepEqual(h.ptys.procs.get(1).written,['\x1b[B','\r']);
+      report('review');
+      await assert.rejects(call('phone','pty:write',{id:'agent',data:'\r',runId:'retired'}),/changed/);
+      assert.equal(session.meta.permission,undefined);
+    } finally { h.cleanup(); }
+  });
+
   test('refused workspace removal or registry failure leaves shell sessions untouched', async () => {
     const h = hostHarness();
     try {

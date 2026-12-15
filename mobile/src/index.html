@@ -50,7 +50,21 @@
   <button data-key="shift-left" aria-label="Shift + Left"><span aria-hidden="true">⇧ </span>←</button>
   <button data-key="shift-right" aria-label="Shift + Right"><span aria-hidden="true">⇧ </span>→</button>
 </nav>
+<nav id="choice-strip" aria-label="Permission menu controls" hidden>
+  <button data-key="esc" aria-label="Esc, send Escape to terminal">Esc</button>
+  <button data-key="up" aria-label="Select previous option">↑</button>
+  <button data-key="down" aria-label="Select next option">↓</button>
+  <button id="choice-review" aria-haspopup="dialog">Review choice</button>
+</nav>
 <form id="composer"><button type="button" id="toggle-keys" aria-label="Terminal keys" aria-controls="keys" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20v14H2z M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"/></svg></button><textarea id="draft" rows="1" placeholder="Message…" aria-label="Terminal input"></textarea><button type="button" id="expand-draft" aria-label="Edit full message" aria-haspopup="dialog" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4 4 20"/></svg></button><button type="button" id="mic" aria-label="Record voice" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button class="primary" id="send" aria-label="Send input" disabled><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form></section>
+<dialog id="choice-dialog" class="sheet" aria-labelledby="choice-title" aria-describedby="choice-warning">
+  <h2 id="choice-title">Review permission</h2>
+  <p id="choice-target" class="muted"></p>
+  <pre id="choice-screen" tabindex="0" role="region" aria-label="Terminal snapshot"></pre>
+  <p id="choice-warning"></p>
+  <div class="choice-actions"><button id="choice-cancel" autofocus>Cancel</button><button id="choice-send">Send Enter</button></div>
+  <button id="choice-resume">Menu closed? Resume typing</button>
+</dialog>
 <dialog id="message-editor" aria-labelledby="editor-title">
   <div class="sheet-head"><h2 id="editor-title">Edit message</h2><button id="editor-done">Done</button></div>
   <textarea id="message-text" aria-label="Full message" placeholder="Message…"></textarea>

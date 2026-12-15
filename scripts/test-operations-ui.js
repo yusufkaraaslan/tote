@@ -318,9 +318,22 @@ async function test() {
   await capture('observer');
   assert.equal(writes.length,2); assert.equal(writes[0][0],'studio');
   assert.equal(spawns.length,5); assert.equal(resizes.length,0);
+  const menu = async first => {
+    const options = first ? ' ❯ 1. Yes\r\n   2. No' : '   1. Yes\r\n ❯ 2. No';
+    peer.sessions.onData('same','\x1b[2J\x1b[HFile change requested\r\n\r\nCreate migration.test.js?\r\n\r\n' + options + '\r\n\r\n Esc to cancel');
+    await new Promise(resolve=>peer.sessions.map.get('same').mirror.write('',resolve));
+  };
+  Signals.observe(target,'permission');
+  await menu(true);
+  await require('../mobile/tests/connected.cjs').answerFromPhone({
+    folder:path.join(scratch,'review-phone'), primary, studio:server, changeMenu:()=>menu(false),
+  });
+  assert.deepEqual(writes.slice(2),[['studio',peer.sessions.map.get('same').ptyId,'\r']],'the stale screen and duplicate tap send zero extra keys');
+  assert(target.permission.sentAt);
+  assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   await run('Promise.all([...layoutSyncs.values()].map(sync=>sync.flush()))');
   assert.deepEqual(errors,[]);
-  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, preserved follow-up, accessibility checks, private notification, review, scoped search, confirmed tasks, workflow, handoff and offline status.');
+  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, preserved follow-up, accessibility checks, private notification, permission review, stale choice rejection, scoped search, confirmed tasks, workflow, handoff and offline status.');
 }
 app.whenReady().then(test).then(()=>finish(0),e=>{console.error(e);finish(1);});
 function finish(code) {

@@ -6,7 +6,7 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const {settings} = require('../shared/agentHooks');
 
-const accepted = new Set(['online','reply','permission','working','answered','review','failed']);
+const accepted = new Set(['online','reply','permission','permissionHint','working','answered','review','failed']);
 const MAX = 4 * 1024 * 1024;
 function observe(meta, event, at = Date.now()) {
   if (!meta.alive || !accepted.has(event)) return;
@@ -15,16 +15,25 @@ function observe(meta, event, at = Date.now()) {
   if (event === 'online') return;
   // A delayed notification must not generate two requests for a single
   // permission dialog. Preserve the more specific "question" if available.
-  if (current && (current.kind === event || (event === 'permission' && current.kind === 'reply'))) return;
+  if (event === 'permissionHint') {
+    if (meta.permission || current?.kind === 'reply') return;
+    event = 'permission';
+  }
+  // A new PermissionRequest can immediately follow the previous one.
+  // Only a delayed notification shares a ticket with the original request.
+  if (event !== 'permission' && current?.kind === event) return;
   // Parallel tool completion says nothing about unrelated permissions.
   // Only a matched question, a submitted prompt or turn event can clear it.
   if (event === 'answered' && current?.kind !== 'reply') return;
+  delete meta.permission;
   if (event === 'working' || event === 'answered') {
     meta.attention = null;
     meta.working = true;
   } else {
     meta.working = false;
     meta.attention = {id:randomUUID(), kind:event, at};
+    // Dismissing an Inbox item alone cannot turn a menu back into text input.
+    if (event === 'permission') meta.permission = {id:meta.attention.id};
   }
   meta.lastEventAt = at;
 }

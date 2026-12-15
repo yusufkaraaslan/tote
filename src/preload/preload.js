@@ -129,6 +129,7 @@ contextBridge.exposeInMainWorld('tote', {
   opsTasks: (request,key) => ipcRenderer.invoke('ops:tasks',request,key),
   opsAction: (request,key) => ipcRenderer.invoke('ops:action',request,key),
   ptySubmit: (request,key) => ipcRenderer.invoke('pty:submit',request,key),
+  ptyChoice: (request,key) => ipcRenderer.invoke('pty:choice',request,key),
   ptyAvailable: () => ipcRenderer.invoke('pty:available'),
   ptySpawn: (sid, profileId, cols, rows) =>
     ipcRenderer.invoke('pty:spawn', { sid, profileId, cols, rows }),
@@ -139,7 +140,8 @@ contextBridge.exposeInMainWorld('tote', {
   ptyAccess: (id, mode, key) => ipcRenderer.invoke('pty:access', { id, mode }, key),
   ptyDetach: (id) => ipcRenderer.send('pty:detach', { id }),
   ackDeviceOutput: (key, id) => ipcRenderer.send('devices:outputAck', key, id),
-  ptyWrite: (id, data, ...device) => ipcRenderer.send('pty:write', { id, data }, ...device),
+  ptyWrite: (id, data, key, runId) => key === undefined ? ipcRenderer.send('pty:write', { id, data, runId })
+    : ipcRenderer.send('pty:write', { id, data, runId }, key),
   ptyResize: (id, cols, rows, claim = true, ...device) => ipcRenderer.send('pty:resize', { id, cols, rows, claim }, ...device),
   ptyStop: (items, key) => ipcRenderer.invoke('pty:stop', items, key),
   ptyKill: (id) => ipcRenderer.send('pty:kill', { id }),

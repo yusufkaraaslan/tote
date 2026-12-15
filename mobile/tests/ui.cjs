@@ -410,7 +410,7 @@ app.whenReady().then(async()=>{
   assert(await run("getComputedStyle(document.querySelector('#keys')).overflowX==='auto' && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=48 && b.offsetHeight>=48) && document.querySelector('#keys').offsetHeight<=52"),'shortcut targets fit a narrow phone');
   for(const key of shortcuts) await run(`document.querySelector('[data-key="${key}"]').click()`);
   assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites}).map(c=>c.a[0])`),
-    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data,runId:'run-s1'})),
+    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data,runId:'run-s1',permissionId:null})),
     'one plain or shifted arrow per tap goes to the attached terminal');
   assert.equal(await run("document.querySelector('#draft').value"),'Keep this draft');
   await run("document.querySelector('#toggle-keys').click()");
@@ -463,6 +463,33 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#request-status').textContent.includes('Marked for review')");
   await run("window.confirm=window.priorConfirm;void 0");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2,'acknowledgement and marking send no input');
+  await run("document.querySelector('#draft').value='Keep my draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#expand-draft').click()");
+  await run("agentEvent({id:'permission-a',kind:'permission'});document.querySelector('#refresh').click()");
+  await until("!document.getElementById('message-editor').open && document.getElementById('choice-review').offsetHeight && !document.getElementById('choice-review').disabled");
+  assert(await run("document.getElementById('device-label').textContent.includes('Permission requested') && !document.getElementById('composer').offsetHeight && document.getElementById('send').disabled"));
+  await run("document.getElementById('composer').requestSubmit();document.querySelector('#keys [data-key=enter]').click();document.getElementById('choice-review').click()");
+  await until("document.getElementById('choice-dialog').open");
+  assert(await run("document.activeElement.id==='choice-cancel' && document.getElementById('choice-screen').textContent.includes('<sample.txt>') && !document.getElementById('choice-screen').children.length"));
+  await run('backButton()');
+  assert.equal(await run("document.getElementById('choice-screen').textContent"),'');
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2);
+  await run("document.querySelector('#choice-strip [data-key=down]').click()");
+  await until("testCalls.some(c=>c.m==='pty:write' && c.a[0].data==='\\x1b[B' && c.a[0].permissionId==='permission-a')");
+  await run("document.getElementById('choice-review').click()");
+  await until("document.getElementById('choice-dialog').open");
+  await taskShot('phone-permission');
+  await run("document.getElementById('choice-send').click();document.getElementById('choice-send').click()");
+  await until("document.getElementById('choice-review').textContent==='Check status' && !document.getElementById('choice-review').disabled");
+  assert.deepEqual(await run("testCalls.filter(c=>c.m==='pty:submit').slice(2).map(c=>[c.a[0].data,c.a[0].choiceToken])"),[['\r','ticket-choice']]);
+  await run("document.getElementById('choice-review').click()");
+  await until("document.getElementById('choice-dialog').open && document.getElementById('choice-send').hidden");
+  await run("window.confirm=()=>false;document.getElementById('choice-resume').click()");
+  assert(await run("document.getElementById('choice-dialog').open"));
+  await run("window.confirm=()=>true;document.getElementById('choice-resume').click();window.confirm=window.priorConfirm;void 0");
+  await until("document.getElementById('composer').offsetHeight && !document.getElementById('send').disabled");
+  assert.equal(await run("document.getElementById('draft').value"),'Keep my draft');
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),3);
+  await run("document.getElementById('draft').value='';document.getElementById('draft').dispatchEvent(new Event('input'));agentEvent({id:'review-b',kind:'review'})");
   await run("testState.readOnly=true;document.querySelector('#open-inbox').click()");
   await until("document.querySelector('#inbox-attention button:enabled') && !document.querySelector('#home').hidden");
   await run("document.querySelector('#inbox-attention button').click()");

@@ -44,6 +44,9 @@ const closing = new Set();
 const accessPending = new Set();
 let sizeController = null, observationConfirmed = false, restricted = false;
 const closedTerminals = new Set(load('tote.closedTerminals', []));
+const hiddenTerminals = new Map();
+const hiddenKey = (device,space,sid,run) => JSON.stringify([device,space,sid,run || '']);
+const hereHidden = () => [...hiddenTerminals.values()].filter(t=>t.device===selectedDevice?.id && t.space===wsId);
 let spaceEpoch = 0;
 let connectionEpoch = 0, paneEpoch = 0, refreshEpoch = 0, reconnectTimer, retry = 0, paused = false, busy = false, attached = null;
 let lastOutputTop = 0, lastReadingEnd = 0, readingTimer, unreadLines = 0, pendingReading = false;
@@ -166,6 +169,12 @@ function controls() {
     $(id).hidden = restricted || pane?.kind !== 'term';
     $(id).disabled = busy || !ready || (pane?.session && inputBlocked()) || closing.has(inputKey()) || sending.has(inputKey());
   }
+  $('hide-terminal').hidden = pane?.kind !== 'term' || !pane?.session?.alive;
+  $('hide-terminal').disabled = busy || !ready || closing.has(inputKey()) || sending.has(inputKey());
+  const hidden = hereHidden();
+  $('show-hidden').textContent = 'Hidden terminals ('+hidden.length+')';
+  $('show-hidden').hidden = !hidden.length;
+  $('show-hidden').disabled = busy || !ready;
   $('mic').disabled = restricted || pane?.kind !== 'term'; $('draft').disabled = restricted || pane?.kind !== 'term';
   fitDraft();
 }
@@ -193,6 +202,7 @@ function renderDevices() {
         for (const key of drafts.keys()) if (JSON.parse(key)[0] === d.id) drafts.delete(key);
       }
       devices = devices.filter(x => x.id !== d.id);
+      for (const [key,entry] of hiddenTerminals) if (entry.device===d.id) hiddenTerminals.delete(key);
       save('tote.devices',devices);
       renderDevices(); renderDraftCount();
     };
@@ -313,8 +323,16 @@ function staleSession() {
 async function renderGroups(force = false) {
   if (!force && pane?.id === '_files') return;
   groups = workspaceGroups(views[wsId], sessions, wsId);
-  if (inboxIntent) closedTerminals.delete(draftKey(selectedDevice.id,wsId,inboxIntent.id));
-  for (const g of groups) g.panes = g.panes.filter(p => p.kind !== 'term' || !closedTerminals.has(draftKey(selectedDevice.id, wsId, p.ref)));
+  if (inboxIntent) {
+    closedTerminals.delete(draftKey(selectedDevice.id,wsId,inboxIntent.id));
+    hiddenTerminals.delete(hiddenKey(selectedDevice.id,wsId,inboxIntent.id,inboxIntent.runId));
+  }
+  for (const hidden of hereHidden()) {
+    if (!sessions.some(s=>s.id===hidden.sid && s.wsId===wsId && s.runId===hidden.runId)) hiddenTerminals.delete(hidden.key);
+  }
+  for (const g of groups) g.panes = g.panes.filter(p => p.kind !== 'term' ||
+    (!hiddenTerminals.has(hiddenKey(selectedDevice.id,wsId,p.ref,p.session?.runId)) &&
+      (p.session?.alive || !closedTerminals.has(draftKey(selectedDevice.id,wsId,p.ref)))));
   for (const g of groups) for (const p of g.panes) if (p.kind === 'web') p.title = providerFor(p.providerId)?.name || p.providerId || 'Web tab';
   const saved = selection[selectionKey()] || {};
   if (inboxIntent) {
@@ -601,23 +619,86 @@ async function writeInput(data, composed = false) {
     }
   } else await c.call('pty:write', [{ id:attached, data, runId:s.runId }]);
 }
+async function hideHere() {
+  if (busy || !ready || closing.has(inputKey()) || sending.has(inputKey()) || pane?.kind!=='term' || !pane.session?.alive) return;
+  const device = selectedDevice.id, space = wsId, sid = pane.ref, runId = pane.session.runId;
+  const key = hiddenKey(device,space,sid,runId);
+  hiddenTerminals.set(key,{key,device,space,sid,runId,title:pane.title});
+  try {
+    await renderGroups(true);
+    notify('Hidden here. Reopen from Workspace tools → Hidden terminals.');
+  } catch (error) { hiddenTerminals.delete(key); notify(error.message); }
+  finally { controls(); }
+}
+$('hide-terminal').onclick = hideHere;
+$('phone-hidden-close').onclick = () => $('phone-hidden').close();
+$('show-hidden').onclick = () => {
+  const dialog = $('phone-hidden');
+  $('phone-hidden-list').replaceChildren(...hereHidden().map(row=>{
+    const b = document.createElement('button');
+    b.textContent = 'Reopen '+row.title+(row.runId?' · '+row.runId.slice(-6):'');
+    b.onclick = async()=>{
+      dialog.close();
+      if (!ready || busy || selectedDevice.id!==row.device || wsId!==row.space) return;
+      const c = client;
+      try {
+        const latest = await c.call('pty:list');
+        if (c!==client || busy || wsId!==row.space || selectedDevice?.id!==row.device) return;
+        if (!latest.some(s=>s.id===row.sid && s.wsId===row.space && s.runId===row.runId)) {
+          hiddenTerminals.delete(row.key);
+          await refresh();
+          return notify('This session is no longer available.');
+        }
+        sessions = latest;
+        inboxIntent = {id:row.sid,wsId:row.space,runId:row.runId};
+        await renderGroups(true);
+      } catch(error) {notify(error.message);}
+      finally { if (c===client && inboxIntent?.id===row.sid) inboxIntent=null; controls(); }
+    };
+    return b;
+  }));
+  dialog.showModal();
+};
+const phoneClose = $('phone-close');
+for (const choice of ['cancel','hide','stop']) $('phone-close-'+choice).onclick = () => phoneClose.close(choice);
+function closeChoice(current) {
+  const live = !!current.session?.alive;
+  $('phone-close-title').textContent = current.title;
+  $('phone-close-info').textContent = live ?
+    'Hiding keeps the agent running. Stopping ends this terminal on the computer for every viewer.' :
+    'This terminal is unavailable or ended. Dismiss it on this phone.';
+  $('phone-close-hide').hidden = !live;
+  $('phone-close-stop').textContent = live ? 'Stop for everyone' : 'Dismiss on phone';
+  phoneClose.returnValue = 'cancel';
+  return new Promise(resolve=>{
+    phoneClose.onclose = () => resolve(phoneClose.returnValue);
+    phoneClose.showModal();
+    $('phone-close-cancel').focus();
+  });
+}
 async function closeTerminal() {
   if (!ready || busy || (pane?.session && inputBlocked()) || pane?.kind !== 'term' || closing.has(inputKey()) || sending.has(inputKey())) return;
   const c = client, epoch = connectionEpoch, space = wsId, id = pane.ref, key = inputKey();
-  const hasSession = !!pane.session;
-  const consequence = pane.session?.alive
-    ? 'This stops the terminal and its running agent on the computer for every viewer.'
-    : 'This removes the ended terminal from this phone.';
-  if (!confirm(`Close “${pane.title}”?\n\n${consequence}\nAny unsent draft stays on this phone.`)) return;
-  if (c !== client || epoch !== connectionEpoch || !ready || busy) return;
+  if (phoneClose.open) return;
+  const session = pane.session, alive = !!session?.alive, selection = paneEpoch;
+  const action = await closeChoice(pane);
+  if (action==='cancel' || c!==client || epoch!==connectionEpoch || !ready || busy || selection!==paneEpoch ||
+      attached && attached!==id || pane?.ref!==id || pane.session?.runId!==session?.runId || !!pane.session?.alive!==alive) return;
+  if (action==='hide') return hideHere();
+  if (action!=='stop' || alive && inputBlocked()) return;
   rememberDraft(); closing.add(key); controls();
   try {
     // Capture the session and connection before awaiting; never retry a kill
     // after reconnecting or redirect it to a newly selected pane/device.
-    if (hasSession && pane.session.runId) {
+    if (alive && session.runId) {
       const result = await c.call('pty:stop', [[{ id, wsId:space, runId:pane.session.runId, alive:!!pane.session.alive }]]);
       if (result?.stopped !== 1) throw Error('Host did not confirm the stop.');
-    } else if (hasSession) await c.call('pty:kill', [{ id }]);
+    } else if (alive) {
+      const current = (await c.call('pty:list')).find(s=>s.wsId===space && s.id===id);
+      if (client!==c || !current?.alive || current.runId || current.startedAt!==session.startedAt || current.title!==session.title)
+        throw Error('Session changed. Select it again.');
+      await c.call('pty:kill', [{ id }]);
+    }
     closedTerminals.add(key);
     save('tote.closedTerminals', [...closedTerminals]);
     if (c === client && epoch === connectionEpoch && wsId === space) {
@@ -1107,7 +1188,9 @@ async function init() {
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
   await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
   await App.addListener('backButton', () => {
-    if (finder?.dialog.open) finder.dialog.close();
+    if (phoneClose.open) phoneClose.close('cancel');
+    else if ($('phone-hidden').open) $('phone-hidden').close();
+    else if (finder?.dialog.open) finder.dialog.close();
     else if (review?.dialog.open) review.back();
     else if (taskBoard?.dialog.open) taskBoard.back();
     else if ($('drafts-dialog').open) $('drafts-dialog').close();

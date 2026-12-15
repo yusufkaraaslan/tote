@@ -292,15 +292,28 @@ app.whenReady().then(async()=>{
   assert.equal(await run("testCalls.filter(c=>c.m==='views:save'||c.m==='views:patch').length"),0,'phone never writes desktop layouts');
   // Closing a shared terminal is explicit, targets the captured session, and
   // never writes a desktop layout or retries after a connection change.
-  await run("window.oldConfirm=window.confirm;window.confirm=message=>{testState.closeMessage=message;return false};document.querySelector('#close-terminal').click()");
+  await run("window.oldConfirm=window.confirm;document.querySelector('#close-terminal').click()");
+  await until("document.querySelector('#phone-close').open");
+  assert.match(await run("document.querySelector('#phone-close-info').textContent"),/every viewer/);
+  assert.equal(await run('document.activeElement.id'),'phone-close-cancel');
+  await run("backButton()");
+  await until("!document.querySelector('#phone-close').open");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:kill').length"),0,'cancel never stops a terminal');
-  assert.match(await run('testState.closeMessage'),/every viewer/);
+  await run("document.querySelector('#close-terminal').click();document.querySelector('#phone-close-hide').click()");
+  await until("document.querySelector('#workspace').dataset.pane==='l1' && !document.querySelector('#show-hidden').hidden");
+  await run("document.querySelector('#refresh').click()");
+  await new Promise(r=>setTimeout(r,180));
+  assert.equal(await run("document.querySelector('#workspace').dataset.pane"),'l1');
+  await run("document.querySelector('#more').click();document.querySelector('#show-hidden').click();document.querySelector('#phone-hidden-list button').click()");
+  await until("document.querySelector('#workspace').dataset.pane.startsWith('desktop-') && document.querySelector('#draft').value==='Follow my session'");
+  assert.equal(await run("testCalls.filter(c=>['pty:kill','pty:stop','pty:resize','views:patch','views:save'].includes(c.m)).length"),0,'hide and reopen are phone-only');
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:spawn').length"),1);
   assert.equal(await run("document.querySelector('#draft').value"),'Follow my session');
-  await run("window.confirm=()=>true;testState.killFail=true;document.querySelector('#close-terminal-menu').click()");
+  await run("window.confirm=()=>true;testState.killFail=true;document.querySelector('#close-terminal-menu').click();document.querySelector('#phone-close-stop').click()");
   await until("document.querySelector('#notice').textContent.includes('Could not confirm') && !document.querySelector('#close-terminal').disabled");
   assert.equal(await run("document.querySelector('#draft').value"),'Follow my session','failure keeps draft and selection');
   const closingId = await run("testCalls.filter(c=>c.m==='pty:spawn').at(-1).a[0].sid");
-  await run("testState.killFail=false;testState.holdKill=true;document.querySelector('#close-terminal').click();document.querySelector('#close-terminal').click()");
+  await run("testState.killFail=false;testState.holdKill=true;document.querySelector('#close-terminal').click();document.querySelector('#close-terminal').click();document.querySelector('#phone-close-stop').click()");
   await until("!!testState.completeKill");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:kill').length"),2,'double tap sends only one pending close');
   assert.equal(await run("document.querySelector('#send').disabled"),true);
@@ -314,7 +327,7 @@ app.whenReady().then(async()=>{
   // The persisted desktop leaf remains untouched, but the phone can dismiss it.
   await select('groups','build');
   await until("document.querySelector('#workspace').dataset.pane==='l1' && !document.querySelector('#empty').hidden");
-  await run("document.querySelector('#close-terminal').click()");
+  await run("document.querySelector('#close-terminal').click();document.querySelector('#phone-close-stop').click()");
   await until("document.querySelector('#workspace').dataset.pane==='s3'");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:kill').length"),2,'unavailable panes close locally');
   await select('spaces','work');
@@ -329,7 +342,7 @@ app.whenReady().then(async()=>{
   await until("[...document.querySelectorAll('#phone-drafts textarea')].some(t=>t.value==='Follow my session')");
   await run("document.querySelector('#drafts-close').click()");
   await select('groups','review');
-  await run("document.querySelector('#close-terminal').click()");
+  await run("document.querySelector('#close-terminal').click();document.querySelector('#phone-close-stop').click()");
   await until("document.querySelector('#workspace').dataset.pane==='l1'");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:kill').at(-1).a[0].id"),'s2','current terminal closes and selection moves to a live terminal');
   await run("window.confirm=oldConfirm;void 0");

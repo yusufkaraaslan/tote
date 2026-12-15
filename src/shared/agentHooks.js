@@ -6,7 +6,11 @@
     const marker = source === 'codex' ? '${TOTE_CODEX_SIGNAL_FILE:-}' : '${TOTE_SIGNAL_FILE:-}';
     const entry = (event, matcher) => ({
       ...(matcher ? {matcher} : {}),
+      // A provider writes its event as JSON on stdin. Discard the whole
+      // pipe so an early shell exit cannot break that write. Never read
+      // from an interactive terminal or expose the payload to the shell.
       hooks:[{type:'command', timeout:3, command:
+        'if [ ! -t 0 ]; then /bin/cat >/dev/null 2>/dev/null || :; fi; ' +
         'if [ -n "' + marker + '" ] && [ -f "' + marker + '" ]; then printf "%s\\n" ' + event +
         ' >> "' + marker + '" 2>/dev/null || :; fi'}],
     });

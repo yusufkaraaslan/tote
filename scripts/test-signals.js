@@ -37,8 +37,11 @@ test('only fixed events reach a private per-session sink and hooks give no permi
     const meta = {alive:true};
     const emit = event => {
       const {command} = hooks[event][0].hooks[0];
+      // Force a write larger than the pipe so a handler that exits without
+      // draining provider input fails here even on slower shells.
+      const input = JSON.stringify({prompt:'private prompt'.repeat(event === 'SessionStart' ? 65536 : 1)});
       assert.equal(execFileSync('/bin/sh',['-c',command],{encoding:'utf8',
-        env:{[source === 'codex'?'TOTE_CODEX_SIGNAL_FILE':'TOTE_SIGNAL_FILE']:sink.file},input:'{"prompt":"private prompt"}'}),'');
+        env:{[source === 'codex'?'TOTE_CODEX_SIGNAL_FILE':'TOTE_SIGNAL_FILE']:sink.file},input,timeout:3000}),'');
       sink.drain(meta);
     };
     emit('SessionStart');

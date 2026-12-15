@@ -1,42 +1,41 @@
 # Tote
 
-**Your AI workspace, across your computers and Android phone.**
+**Run a small team of AI agents from your desktop and Android phone.**
 
-Tote brings web LLMs, CLI agents, files and project layouts into one desktop app.
-Research in a web tab, save its downloads into your project, and continue with an
-agent in a real terminal beside it. Connect from another computer or your Android
-phone over Tailscale to use the same running agents.
+Tote gives one person a place to assign work, answer a blocked agent and review
+what changed. Start a terminal in a project folder, open an AI provider beside it
+and return to the same running session from another computer or phone. You bring
+your own provider accounts and CLI tools.
 
-*Tote: a bag you carry everything in.* Bring your own provider accounts and CLI tools;
-Tote organizes their windows and files while each provider keeps its own conversations.
+[First install](#download) · [Using Inbox and Tasks](docs/operations.md) ·
+[Screenshots](#screenshots) · [Tailscale setup](#tailscale-setup) ·
+[Android](#android-companion) · [Shortcuts](#keyboard-shortcuts) ·
+[Developer setup](#build-from-source)
 
-[Download](#download) · [Features](#features) · [Screenshots](#screenshots) ·
-[Tailscale setup](#tailscale-setup) · [Android](#android-companion) ·
-[Build from source](#build-from-source) · [Shortcuts](#keyboard-shortcuts)
+![Tote Inbox showing one question across five sessions on two computers](docs/screenshots/inbox.png)
 
-![Tote with its workspace sidebar, files dock, terminal and rendered project notes](docs/screenshots/desktop-sidebar.png)
-
-*Current desktop UI with sample project content in an isolated preview.*
+*The 0.6.0 source preview uses sample projects. The latest stable release can differ.*
 
 ## Download
 
-[**v0.5.0 release and checksums**](https://github.com/yusufkaraaslan/tote/releases/tag/v0.5.0) ·
-[Release notes](docs/releases/v0.5.0.md) · [Changelog](CHANGELOG.md)
+For a **first install**, open the [latest stable release and checksums](https://github.com/yusufkaraaslan/tote/releases/latest).
+Choose the file for your platform under **Assets**.
 
-| Platform | Download |
+| Platform | File to choose |
 |---|---|
-| Linux x64 — portable | [AppImage](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-x86_64.AppImage) |
-| Debian / Ubuntu x64 | [.deb package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-amd64.deb) |
-| Arch Linux x64 | [.pacman package](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-linux-x64.pacman) |
-| Android | [Android 13+ APK](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-android.apk) |
-| macOS (Apple Silicon and Intel) | [Mac release downloads](https://github.com/yusufkaraaslan/tote/releases/latest) · starting with 0.5.16, choose the arm64 or x64 disk image |
-| Windows | [Build from source](#build-from-source) |
+| Linux x64 portable | `.AppImage`, marked executable before first launch |
+| Debian or Ubuntu x64 | `.deb` |
+| Arch Linux x64 | `.pacman` |
+| Android 13 or later | `-android.apk`, distributed directly outside the Play Store |
+| macOS Apple Silicon or Intel | `-mac-arm64.dmg` or `-mac-x64.dmg` |
+| Windows | [Source and preview builds](#build-from-source) |
 
-Mark the AppImage executable before opening it. On Android, allow installation from
-the app opening the APK when prompted. The APK uses Tote's production signing
-identity and is distributed directly, outside the Play Store. v0.5.0 supplies Linux and Android binaries; macOS and Windows have
-source build targets. This README describes the repository; release notes identify
-what is included in the downloadable version.
+**Already using Tote?** Writable Linux AppImages update automatically. For an
+on-demand update, open **Settings → About → Check for updates → Download update →
+Install and reopen**. On Android choose **Updates**. The background host keeps
+running your existing terminals. Features that need a newer host become available
+once those sessions finish and the host upgrades.
+[Update details](docs/self-updates.md) · [0.6.0 notes](docs/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
 
 ## Start with a project
 
@@ -48,17 +47,42 @@ what is included in the downloadable version.
    `inbox/<provider>/` folder, such as `inbox/kimi/`.
 4. Use **New terminal** to start an agent in the same project folder. Ask it to work
    with the downloaded file, then open its output in a file pane beside the terminal.
-5. Enable **Settings → Devices → share this device** to reach its spaces and agents
-   from your other computers and Android phone. Follow [Tailscale setup](#tailscale-setup).
+5. Choose **Tasks → New task** to record the next step. Use **Inbox** to see
+   which session needs you. Enable **Settings → Operations → Agent events**
+   before starting a supported agent if you want automatic request and review flags.
+6. To work from another computer or phone, review **Settings → Devices → Access
+   to this computer**, then enable **Share this computer**. Follow the
+   [Tailscale setup](#tailscale-setup).
 
 ## Features
+
+### Direct and review work
+
+- **Inbox** brings together sessions on this computer and computers opened in
+  this window. Select a request to go to its original terminal. Right-click a
+  terminal header and choose **Name session…** to distinguish two runs of the
+  same CLI. Offline rows show the last known state.
+- **Tasks** holds a queue on each computer. Assign a live agent, set an earliest
+  start time or prepare a reusable workflow. Review the exact message before
+  sending it. You mark work done and choose what to share in a handoff.
+- **Changes** compares files saved in a Git workspace. Review staged, unstaged
+  and untracked files. A change can come from anyone using that workspace.
+- **Search** jumps to open work across computers. File search stays in the
+  chosen workspace. Terminal search reads the selected terminal’s parsed buffer.
+- **Settings → Operations** controls desktop notifications and opt-in events
+  for new local Claude Code and Codex runs on Linux and macOS. Other terminals
+  report process state and support manual review flags.
+
+See the [operator guide](docs/operations.md) for setup, examples, privacy and limits.
 
 ### Spaces, groups and panes
 
 - **Project workspaces:** one Global space plus your own folders, each with its own
   web tabs, terminals, documents and saved layout. Rename, reorder, change folders
   or remove spaces from the sidebar or Settings. Removing a regular space only
-  unregisters it; changing its folder only updates the path.
+  unregisters the folder and leaves files on disk. Review any live sessions before
+  removing the workspace. Changing the folder can leave a running terminal in
+  the original directory.
 - **Collapsible sidebar:** switch devices and workspaces, find groups nested beneath
   the active workspace, and drag workspace rows to save a new order.
 - **Groups:** several layouts within one workspace, like virtual desktops. Hidden
@@ -73,7 +97,8 @@ what is included in the downloadable version.
   are swept at the next launch; these deletion rules apply only to temp spaces.
 - **Multiple windows:** each window can view its own workspace while sharing host
   terminal sessions. Opening a session in another window replays its screen and
-  scrollback. Sessions live in a separate background host; closing or quitting the desktop keeps them running. Stop the host explicitly in Settings → About.
+  scrollback. **Hide here** keeps the session running. Stopping it affects every
+  viewer. Closing or quitting the desktop leaves the background host running.
 
 ### Web LLMs and CLI agents
 
@@ -117,9 +142,13 @@ what is included in the downloadable version.
 - **Two-way file transfers:** Use Upload in the Files pane or Upload files here on a folder. Use the download arrow beside a file to save it on this computer. On Android, open **Files** and tap **Upload** to choose a destination, or use the download arrow beside a file or folder. Folders download as ZIPs. Full Android browsing and folder downloads require a 0.5.21 or newer computer host. The selected workspace receives the uploaded copy. Transfers support any file type up to 2 GiB per file and show progress and cancellation.
 - **File tree:** create, rename, trash, reveal, copy paths and open files externally.
   **Send to active tab** is an experimental way to attach a file to a web chat.
-- **Editable documents:** text and code open in panes with explicit Save. Markdown,
-  HTML and SVG have source/preview modes; HTML loads its own CSS, scripts and images.
-  Images and PDFs are viewable on desktop; other formats open in a system app.
+- **Documents** open in panes. Text and code support explicit Save. Tote
+  checks the saved revision and workspace folder, lets you compare edits or save
+  a separate copy, and asks which edits to keep when quitting. **Settings →
+  Recovery** offers 24-hour encrypted recovery where a secure keyring is available.
+- **Previews** include Markdown, SVG, images and PDFs. HTML requires confirmation.
+  Choose **Run isolated preview** only for HTML you trust. It can execute scripts
+  from the saved project within the preview. External network access is blocked.
 - **Side-by-side review:** click a file to reuse a document pane, or Cmd/Ctrl-click to
   open another. Clean documents refresh when a file changes; unsaved edits get a
   changed-on-disk prompt before replacement.
@@ -149,8 +178,21 @@ what is included in the downloadable version.
 
 ## Screenshots
 
-The desktop preview above shows the current sidebar and pane layout. Settings
-keeps spaces, providers, CLI agents, apps and devices in one place:
+These captures use isolated projects and simulated agent requests. The Android
+screens show the viewer running in an emulator with an on-screen keyboard.
+
+![Tasks with a handoff and two steps waiting for review](docs/screenshots/tasks.png)
+
+| Find the one blocked agent | Answer from Android | Review a permission menu |
+|---|---|---|
+| <img src="docs/screenshots/phone-inbox.png" width="258" alt="Inbox with one question and four other sessions"> | <img src="docs/screenshots/phone-reply.png" width="258" alt="Question and unsent answer visible above Gboard"> | <img src="docs/screenshots/phone-choice.png" width="258" alt="Confirmation with the selected option on a terminal snapshot"> |
+
+![Inspect an unstaged Git change and an untracked test before sending a follow-up](docs/screenshots/changes.png)
+
+<details>
+<summary>Earlier workspace and Settings captures</summary>
+
+![Workspace sidebar, files dock, terminal and rendered project notes](docs/screenshots/desktop-sidebar.png)
 
 ![Current Tote Settings with sample workspaces and navigation for providers, agents, apps and devices](docs/screenshots/desktop-settings.png)
 
@@ -158,10 +200,7 @@ keeps spaces, providers, CLI agents, apps and devices in one place:
 |---|---|
 | <img src="docs/screenshots/android-navigation.png" width="280" alt="Android side panel listing workspaces, groups and terminals"> | <img src="docs/screenshots/android-terminal.png" width="280" alt="Live terminal output wrapped to the phone width above the message and microphone controls"> |
 
-<details>
-<summary>Earlier desktop captures: agent layouts, research and setup wizard</summary>
-
-These show the earlier desktop chrome and illustrate the web-to-agent workflow.
+These earlier desktop captures also illustrate the web-to-agent workflow.
 
 ![Earlier Tote desktop with ChatGPT and Claude Code beside the project file tree](docs/screenshots/hero.png)
 
@@ -211,18 +250,28 @@ opt-in **Start the host when I sign in**. Stopping a busy host requires confirma
 
 Reboots, sign-out and a host crash still end its processes; starting again does not
 resubmit terminal input or revive a dead agent. Use the agent's own resume command.
-Desktop unsaved documents and provider drafts still belong to the desktop process.
+Desktop documents and browser drafts belong to the viewer. Encrypted document
+recovery is optional. Browser drafts stay outside it.
 See [background host operation and troubleshooting](docs/background-host.md).
 
 ### 2. Share a desktop Tote host
 
 1. Open Tote on the computer with your projects and agents.
-2. Open **Settings → Devices** and enable **share this device**.
+2. Open **Settings → Devices → Access to this computer**. Check the rules for
+   each device, then enable **Share this computer**.
 3. Confirm that the device settings show its shared address. Enable **keep this
    machine awake** if you want it reachable while idle.
-4. Leave Tote running. On another desktop running Tote, use the device selector at
+4. Keep the background host running. On another desktop, use the device selector at
    the top of the sidebar to choose the shared computer. The viewing computer only
    needs sharing enabled if you also want to connect back to it.
+
+The initial rule is **Full control** for your own Tailscale devices. This includes
+running commands as your account, reading and editing files, and using shared web
+sessions. To approve devices individually, set **Default for your devices** to
+**Blocked**, then grant access to each trusted device. **Terminals only** gives
+read-only access to terminal output and history, which may contain sensitive text.
+An access change disconnects affected viewers and leaves the host sessions running.
+Only a local desktop window can change these rules.
 
 Device sharing uses Tote's own connection over Tailscale and does **not** require
 Tailscale SSH. It listens only on the host's Tailscale address, normally TCP
@@ -233,11 +282,12 @@ Desktop and Android viewers can open web panes on the selected computer. DSH ope
 
 ### 3. Connect Android
 
-1. Install the [Android APK](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-android.apk)
+1. Install the [latest stable Android APK](https://github.com/yusufkaraaslan/tote/releases/latest)
    and connect the Tailscale Android app with the same owner account.
 2. With sharing enabled on the computer, open Tote on the phone and wait a few
    seconds for discovery, then choose the computer.
-3. Open the **☰** side panel and select a workspace, group and terminal.
+3. Choose a request from **Inbox**, or open the **☰** side panel and select
+   a workspace, group and terminal.
 
 Automatic discovery travels through Tailscale, including to a phone on mobile data
 from a wired desktop. It needs no matching Wi-Fi, LAN scan, QR code or router port
@@ -263,7 +313,8 @@ for incoming-connection settings.
 
 - **No shared computer listed:** confirm Tailscale is connected on both devices,
   ownership matches, Tote is running, and sharing is enabled. Check the Tailscale
-  status/error shown in **Settings → Devices**.
+  status/error shown in **Settings → Devices** and verify that your device
+  is allowed under **Access to this computer**.
 - **Android cannot discover it:** use a desktop build with Android discovery,
   reopen the phone's computer picker, and check UDP `47822`. Tailscale's
   **block incoming connections** setting on the phone can prevent hints arriving.
@@ -312,24 +363,27 @@ that computer. Start with [the connection steps above](#3-connect-android).
 
 | Capability | Behavior |
 |---|---|
-| Navigation | Side drawer for computers, workspaces, groups and terminals |
+| Inbox | Find a waiting session across reachable computers. Check offline status and filter by name. |
+| Navigation | Choose a computer, workspace, group or pane. Hide a terminal on this phone or stop it for all viewers. |
+| Tasks and review | Queue work, confirm a send, record results and inspect Git changes. |
+| Notifications | Optional generic alerts while Tote is active, with a per-session mute. |
 | Live terminals | Screen/scrollback replay, live output, input, reconnect and foreground resume |
 | Phone reading | Wraps parsed terminal output to the phone width with terminal colors and styles; **Wrap text** switches to the original grid |
 | Terminal size | Preserves host dimensions on attach; **Resize terminal** explicitly changes the shared PTY for all viewers |
 | Input | Multiline composer, separate Send, Esc, Tab, arrows, Enter and Ctrl+C |
 | Voice | Microphone → record → Stop → editable transcription; sending is a separate action |
-| Drafts | Separate in-memory draft per session; reconnect never retries input; Android process termination clears drafts |
+| Drafts | In memory by default with optional encrypted, manual recovery for up to 24 hours. Reconnect never retries input. |
 | New terminals | Start a host CLI profile; sessions appear under **Other terminals** until arranged on desktop |
-| Files | Read-only tree with text/source and image previews; HTML is shown as source |
+| Files | Browse, preview text and images, upload files, or download files and zipped folders. HTML previews show source. |
+| Web | View and control shared web panes while a desktop window is open on the selected computer. |
 
 Phone navigation does not rearrange or save the desktop layout. Speech uses Android's
 configured recognition service and current language, and may require a network
 connection. Tote does not retain audio files.
 
-The preview does not yet include mobile web-provider tabs, PDF/binary previews,
-file editing or transfers, desktop app launch, creating/rearranging groups,
-agent-status notifications, or background audio recording. There is no iOS client
-in this repository.
+For in-place document edits, PDF previews, native app launch and rearranging
+groups, use the desktop viewer. The phone stops recording and disconnects its
+viewer when backgrounded. The host keeps sessions running.
 
 See the [Android README](mobile/README.md) for native development, testing,
 simulation tools and physical-device verification limits.
@@ -342,6 +396,11 @@ Use **Cmd** on macOS and **Ctrl** on Linux/Windows where shown as Cmd/Ctrl.
 |---|---|
 | Focus an existing terminal or open the terminal picker | Ctrl+backtick |
 | New window | Cmd/Ctrl+Shift+N |
+| Search and jump to open work | Cmd/Ctrl+Shift+K |
+| Find in terminal output | Cmd/Ctrl+Shift+F |
+| Focus the Files tree | Cmd/Ctrl+Shift+E |
+| Open the focused pane header or file menu | Shift+F10 or Menu |
+| Resize a focused divider | Arrow keys, or Shift+arrow for fine adjustment |
 | Open web picker | Cmd/Ctrl+Enter |
 | Focus pane 1–9 | Cmd/Ctrl+1…9 |
 | Focus neighboring pane | Cmd/Ctrl+Alt+arrow |
@@ -404,7 +463,7 @@ restores the executable bit on node-pty's spawn helper and copies xterm assets.
 
 ### Android APK
 
-Use **Node.js 22+**, **JDK 21** and **Android SDK platform 37.0** with the Android build
+Use **Node.js 24.15+ on 24 or 26+**, **JDK 21** and **Android SDK platform 37.0** with the Android build
 tools. Set `JAVA_HOME` and `ANDROID_HOME`, or configure `sdk.dir` in the untracked
 `mobile/android/local.properties`.
 
@@ -417,25 +476,32 @@ npm run mobile:apk
 ```
 
 Output: `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
-To install on a connected phone with USB debugging enabled:
+Use an isolated test device with USB debugging for a disposable debug build.
+Existing production installations require signed in-app updates.
 
 ```sh
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Use `npm --prefix mobile run android` to sync assets and open Android Studio.
-Android 0.5.0 source requires Android 13+. The [release workflow](docs/releases.md) verifies its dedicated production identity and approved signing history; see [key custody and migration](mobile/signing/README.md). Play Store packaging is not configured.
+The source requires Android 13+. The [release workflow](docs/releases.md) verifies its dedicated production identity and approved signing history; see [key custody and migration](mobile/signing/README.md). Play Store packaging is not configured.
 
 ### Checks
 
 ```sh
-npm test                 # desktop checks plus mobile protocol, model and reading tests
+npm ci
+npm ci --prefix mobile    # use Node 24.15+ on 24 or 26+ for both projects
+npm test                  # desktop checks plus mobile protocol, model and reading tests
 npm run test:sidebar-ui   # isolated desktop Electron UI with a fake host
 npm run test:background-ui # real host/PTY survives desktop quit, crash and relaunch
 npm run test:terminal-ui  # two desktop renderers sharing a host terminal mirror
 npm run test:layout-sync-ui # layout conflicts, unsaved buffers and device switches
 npm run test:provider-ui  # isolated real app: provider cookies, popups and downloads
 npm run test:mobile-ui    # isolated mobile UI with fake network and speech
+npm run test:mobile-pty   # phone UI connected to two disposable Bash sessions
+npm run test:operations-ui # shared Inbox, tasks, replies and review on two hosts
+npm run test:safety-ui    # document conflicts, recovery, session safety and quit
+npm run test:accessibility-ui # keyboard navigation, control size and contrast
 ```
 
 For native Android checks, run `./gradlew testDebugUnitTest lintDebug` from
@@ -444,7 +510,7 @@ still needed for Android Tailscale networking, speech, keyboard behavior and
 background/foreground recovery.
 
 [GitHub Actions](https://github.com/yusufkaraaslan/tote/actions/workflows/validation.yml)
-runs the full logic suite on Linux, macOS and Windows with Node 22, the six
+runs the full logic suite on Linux, macOS and Windows with Node 22, the ten
 renderer checks under a Linux virtual display, and Android native tests, lint and
 a debug APK build with JDK 21 and SDK 37.0. Android reports and the preview APK are
 kept as workflow artifacts for seven days. These checks use isolated fixtures;
@@ -461,9 +527,10 @@ restored from that backup with a notice; damaged bytes remain in a
 `.corrupt-…` file for inspection. If neither copy is usable, Tote reports the path
 and stops startup so you can restore it, instead of opening an empty configuration.
 
-Backups cover settings, workspaces, provider and CLI profiles, apps and saved
-layouts. They do not back up workspace files or unsaved editor buffers. Only one
-prior distinct version is retained.
+Configuration backups cover settings, workspaces, profiles, access rules, tasks,
+workflows, apps and layouts. Only one prior distinct version is retained. If
+access rules need recovery, remote access pauses for review. Back up workspace
+files separately. Unsaved document recovery is an independent, opt-in feature.
 Recovery assumes the filesystem supports atomic sibling renames; Windows flushes
 the file, while supported POSIX filesystems also flush the containing directory.
 An abrupt process exit can leave an unused `.tmp` file, which Tote ignores.
@@ -513,7 +580,9 @@ See [Android diagnostics and physical-device checks](mobile/README.md#diagnostic
 
 A writable Linux AppImage checks at startup and every six hours by default. Choose **Daily** in **Settings → About** to check once every 24 hours instead. Tote remembers the last automatic check and catches up when you reopen the app or wake the computer. It downloads and verifies the update in the background, then installs it on the next launch. To apply it sooner, use **Settings → About → Install and reopen**. The background host adopts the installed desktop version once its last terminal exits. Signed Mac builds in Applications support **Settings → About → Check for updates → Download update → Install and reopen**. Android users can download a verified production APK from **Updates** and confirm installation in Android. Linux package-managed installations use their package manager. See [update installation and recovery](docs/self-updates.md).
 
-Desktop and Android share version **0.5.0**. Version checks, preview packaging, signed-release configuration, checksums, and the draft-release workflow are documented in [Releases and updates](docs/releases.md). See the [0.5.0 release notes](docs/releases/v0.5.0.md) for changes, upgrade instructions and verification limits.
+Desktop and Android share the version in [release.json](release.json). See
+[Releases and updates](docs/releases.md) for the draft workflow and
+[0.6.0 release notes](docs/releases/v0.6.0.md) for changes and verification limits.
 
 Dependency proposals, advisory monitoring, Electron support checks and the upgrade validation checklist are documented in [Dependency maintenance](docs/dependencies.md). Run `npm run dependencies:report` to inspect current lockfile advisories and runtime support; existing findings remain visible until fixed.
 
@@ -521,8 +590,9 @@ Dependency proposals, advisory monitoring, Electron support checks and the upgra
 
 ```text
 config/          JSON defaults for providers, agents, apps, spaces and settings
-src/host/        Electron-free host: workspace routing, sessions, protocol, sharing
-                 server, Tailscale identity and Android discovery
+src/host/        Electron-free host for workspaces, sessions, tasks, Git review,
+                 protocol, device access, Tailscale identity and Android discovery
+src/shared/      Shared Inbox, task board, search, review, diagnostics and updates
 src/main/        Electron lifecycle, device clients, downloads, app launch, setup,
                  workspace filesystem backends, SSH connections and PTYs
 src/preload/     Context-isolated window.tote bridge
@@ -559,7 +629,7 @@ and updates.
 - Global hotkey and tray access.
 - Per-workspace download routing rules.
 - House agent via DeepSeek Harness with workspace tools.
-- Send selections and conversation context between panes.
+- Expand reviewed handoffs to cover additional providers and context sources.
 
 ## License
 

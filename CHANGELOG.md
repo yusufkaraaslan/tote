@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — release candidate
+
+- Direct agents across computers in **Inbox**. Name sessions, open a request, reply once and review the result. Local Claude Code and Codex events and generic notifications are optional.
+- Plan work with **Tasks**, reusable workflows, reviewed handoffs and earliest start times. Confirm each send and mark each result done.
+- Search workspaces, files and terminal history. Review Git changes on desktop and Android.
+- Protect document saves, compare external edits, review unsaved work before quitting and hide terminals without stopping them. Optional encrypted draft recovery covers desktop documents and phone terminal messages.
+- Keep Android controls above the keyboard. Review reported permission menus separately from draft messages. Improve desktop keyboard access and screen reader support.
+- Set full, read-only terminal or blocked access per device. Limit guest permissions and isolate HTML previews. Verify signed desktop release metadata for subsequent updates.
+
+[Operator guide](docs/operations.md) · [Release notes](docs/releases/v0.6.0.md) · [Dependency decisions](docs/dependencies.md)
+
 ## 0.5.0 — 2026-11-17
 
 - Releases: align desktop and Android at 0.5.0 with validated metadata, preview packaging and real packaged-PTY checks, production signing configuration, checksums, and draft-only tagged releases.

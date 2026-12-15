@@ -4,17 +4,20 @@ A client-only Android app for Tote's existing device host. The phone never share
 
 ## Install and connect
 
-1. Download the [v0.5.0 Android 13+ APK](https://github.com/yusufkaraaslan/tote/releases/download/v0.5.0/Tote-0.5.0-android.apk), or build the debug APK below and transfer `android/app/build/outputs/apk/debug/app-debug.apk` to your phone and open it. Android may ask you to allow installation from the app opening the APK.
+1. For a first install, choose the Android APK from the [latest stable release](https://github.com/yusufkaraaslan/tote/releases/latest). Android 13 or later is required. Android may ask for permission to install from the app opening the file. For an existing installation use **Updates** in Tote.
 2. Install and connect Tailscale on the phone using the **same owner account** as the computer.
-3. In desktop Tote, enable **Share device** under device settings. Keep Tote running and the computer awake.
+3. On the desktop, review **Settings → Devices → Access to this computer**. Select **Full control** for a trusted phone or **Terminals only** to read terminal output without typing. Enable **Share this computer**. Keep the background host running and the computer awake.
 4. Open Tote on the phone and choose your computer. Desktop Tote sends discovery announcements directly to its owner's online Android devices through Tailscale. **No same-network requirement, address entry, QR pairing, API key, or second login.** A wired desktop and a phone on mobile data work through the same path. Both apps need this updated discovery implementation. A first discovery can take a few seconds; verified computers are remembered. Address entry remains an optional troubleshooting fallback under **Connect by address instead**.
-5. Open the ☰ side panel to pick a workspace, then a group and terminal. Selecting a terminal closes the panel; tapping the header opens it again. Text wraps to the phone width by default. The toolbar’s **Wrap text** toggle restores the original terminal grid when you need its exact layout; neither mode resizes the desktop terminal. Use the microphone beside the input to record; Stop transcribes into an editable draft and opens the keyboard. Send is always a separate action.
+5. Choose a request in **Inbox** to open that session, or use **☰** to choose a workspace, group and terminal. Tap the header to reopen the drawer. **⋮** opens workspace tools. Text wraps by default. Use **Wrap text** to switch to the original grid. Neither mode changes the size of the desktop terminal.
+6. Type or dictate a draft, check the session and review the message. Tap the expand button to edit a long message. Only **Send** submits it. If a supported agent reports a permission menu, use **Review choice** to inspect the current selection first.
+
+Read [Using Inbox, Tasks and Changes](../docs/operations.md) for setup, review and handoffs across computers.
 
 The host still enforces its existing same-owner `tailscale whois` authorization. No public server or relay is introduced. Plain WebSocket traffic is carried inside Tailscale's encrypted network; the native host connection only accepts literal addresses in `100.64.0.0/10`, never arbitrary URLs or redirects. The WebView keeps its normal mixed-content policy and a restrictive CSP. Do not publish the desktop port on the internet.
 
 ## Build
 
-Requirements: Node 24+, JDK 21, Android SDK platform 37.0, and the normal Android build tools. Android Studio can manage these. Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to your SDK (or set `sdk.dir` in untracked `android/local.properties`).
+Build with Node 24.15+ on 24 or Node 26+, JDK 21, Android SDK platform 37.0 and the Android build tools. Android Studio can manage these. Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to your SDK (or set `sdk.dir` in untracked `android/local.properties`).
 
 From the repository root:
 
@@ -33,23 +36,26 @@ npm run apk      # sync and assemble a debug APK
 
 Debug APK: `mobile/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-With a phone connected and USB debugging enabled:
+For development, use a disposable emulator or a separate test phone with USB debugging enabled.
 
 ```sh
 adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Current source builds require Android 13+ (API 33). This is a debug build for testing, not a Play Store release. Production signing runs through the restricted release workflow; use release:preflight for current configuration status; Play Store packaging is not configured.
+Debug builds are for testing on Android 13+ (API 33). Production signing runs through the restricted release workflow. Run `npm run release:preflight` at the repository root to check release configuration. Play Store packaging is outside this workflow.
 
 ## Included
 
 - Automatic Tailscale-computer discovery, remembered computers, per-viewer workspaces, persisted desktop groups, terminal/pane selection. Connecting to an updated host also discovers its same-owner Tailscale peers; each candidate must pass a Tote probe before it is saved.
 - Real xterm output and PTY input, screen replay, automatic reconnect, and foreground resume. Leaving the app detaches the viewer; host sessions keep running while Tote remains running.
-- Close a terminal with **×** beside its title or **⋮ → Close terminal**. Confirming stops that shared session on the computer for all viewers. Ended panes are dismissed on the phone without editing desktop layouts; unsent drafts remain available in Updates → Review unsent drafts.
-- Per-session in-memory drafts. Reconnect never resends an unacknowledged input. Android process termination clears unsent drafts.
+- **Name session** gives a running terminal a label visible to all connected viewers. Duplicate labels get a short identifier. **Hide on phone** keeps the terminal running and **Hidden terminals** reopens it. Use **Stop terminal…** only to end work for everyone. These actions leave desktop layouts alone.
+- **Drafts** lists unsent messages, even for a previous run. They stay in memory by default. **Keep terminal drafts for 24 hours** uses an Android Keystore key and encrypted, backup-excluded storage. Restore is manual. A message that may already have reached a terminal needs review before another send. Web fields and terminal output stay out of recovery.
+- **Inbox** shows requests first, keeps unavailable computers visible and opens an existing session without input. **Notifications** is optional, with generic alerts for new events observed while Tote is active. You can mute individual sessions. Backgrounding detaches the viewer.
+- **Tasks** and **Changes** use the connected host. Review the assignment, terminal snapshot and exact prompt before sending. Results and selected snippets can become a follow-up. Scheduling only sets the earliest start. See the [operator guide](../docs/operations.md).
+- **Search** finds text already held by the terminal, or files in the selected workspace. File content search is optional on local workspaces.
 - Desktop terminal dimensions preserved by default; the phone wraps parsed terminal text to its screen width. Disable **Wrap text** to use the original terminal grid with scrolling. Full-screen apps such as OpenCode use the grid automatically. Disable **Fit grid to width** to pan at normal text size. **Resize terminal** explicitly resizes the shared PTY and affects other viewers.
 - Updated hosts send terminal dimensions with replay and live output. Android applies them in parser order and follows desktop size changes without sending a resize back. Colors and styles are preserved in the wrapped reading view. Older hosts retain polling-based dimension updates; update the host and desktop viewers for synchronized sizing.
-- Tap ⌘ to the left of the message box for Esc, Tab, arrows, Shift+arrows, Enter and Ctrl+C. Each tap sends that key immediately and leaves your unsent draft in place.
+- Tap the keyboard button beside the message field for Esc, Tab, arrows, Shift+arrows, Enter and Ctrl+C. Each tap sends that key immediately and leaves your unsent draft in place.
 - New terminals use host CLI profiles. Desktop Tote 0.5.7+ discovers them within a few seconds and places the same session in the workspace’s active desktop group, preserving its size and output. They remain under **Other terminals** while no updated desktop viewer is open. Mobile follows the session when it is placed and never writes `views.json`. Compatible older background hosts can keep running.
 - In **Files**, tap a folder to expand it, including nested build folders and hidden files. The phone loads one folder at a time. Large folders have a **Show more** button. Use the refresh arrow to see changes. Tap a file for a source or image preview, then use **‹ Files** or Android Back to return to the same spot. HTML is shown as source.
 - Tap the download arrow beside a file to save any file type, even without a preview. The arrow beside a folder saves a ZIP with subfolders, hidden files and empty folders. Android lets you choose where to save the completed download. ZIPs are built in private temporary storage on the phone. Allow enough space for staging and saving the result. Transfers support up to 2 GiB per file or per folder before compression. ZIPs are limited to 50,000 entries and 8 MiB of entry names. Links, special files and temporary transfer files are excluded.
@@ -59,7 +65,7 @@ Current source builds require Android 13+ (API 33). This is a debug build for te
 
 Select a web pane in the drawer, or use **⋮ → Open web** to choose a provider from the connected computer. DSH opens a phone-sized browser view on the computer, with its own scrolling and drafts. Other providers show the computer’s live page. Tap to click, swipe to scroll, and use the text field and Enter button for keyboard input. Web sharing needs an updated computer host and an open Tote desktop window. The separate address field opens an Android browser tab with the phone’s own login.
 
-Not yet included: shared desktop web sessions, PDF/binary previews, in-place file editing, desktop app launch, creating/rearranging groups, agent-status notifications, or background audio recording.
+Use the desktop viewer for PDF previews, editing files in place, launching desktop apps and arranging groups. Voice input ends when the app goes into the background.
 
 ## Updates
 
@@ -80,7 +86,11 @@ Renderer tests verify the reviewed export and disconnected snapshots; the APK bu
 ## Validation
 
 ```sh
+npm ci
+npm ci --prefix mobile
 npm test                         # desktop suite plus mobile protocol/model tests
+npm run test:mobile-pty           # phone UI and two local Bash PTYs on Linux
+npm run test:operations-ui        # two hosts and a full phone-to-desktop reply
 npm run test:mobile-ui            # isolated Electron renderer; fake network/speech only
 cd mobile/android
 ./gradlew testDebugUnitTest lintDebug
@@ -91,6 +101,10 @@ The mobile protocol tests use the real `DeviceServer` and headless session mirro
 Physical-phone checks still matter: Tailscale authorization, microphone service availability, Turkish/other language dictation, soft keyboard resizing, long scrollback, alternate-screen TUIs, and background/foreground recovery. Desktop renderer tests cannot establish these Android-specific behaviors.
 
 ## Code map
+
+- `src/inbox.js`, `src/alerts.js` and `src/permissionChoice.js` handle attention, generic notifications and one-time permission reviews.
+- `src/draftRecovery.js` and `ToteDraftsPlugin.java` manage protected drafts. `ToteAlertsPlugin.java` owns Android notification permission and tap handling.
+- `../src/shared/` holds the task board, file review, search and session naming interfaces for both viewers.
 
 - `src/client.js`: transport-independent protocol client.
 - `src/model.js`: groups, selection and destination validation.
@@ -113,6 +127,8 @@ Discovery announcements also introduce online computers owned by the same Tailsc
 
 ### Live server simulation
 
+Run `npm run test:mobile-pty` on Linux for an isolated test with two real Bash PTYs and a temporary host. The listener requires a test-only credential and stays on loopback. The fixture uses temporary workspaces and checks that all sessions are removed. It never consults the Tailscale peer list.
+
 Run `npm --prefix mobile run simulate -- 100.x.y.z` to open the actual mobile UI in a phone-sized Electron window and test a real shared Tote host through Tailscale. This is an opt-in integration test: it creates two temporary shell sessions in two existing local workspaces, checks streamed output, workspace switching, replay, reconnect and file listing, then kills only its own sessions and restores the host registry’s initial active workspace. It does not save desktop layouts. A screenshot is saved to `dist/mobile/server-simulation.png`.
 
 The simulator replaces Android plugin calls with an Electron transport; it does not validate Android networking, discovery reception, the keyboard or speech recognition. Those require a phone or Android emulator.
@@ -129,4 +145,4 @@ Phone navigation lives in `src/navigation.js`. `src/reading.js` creates the wrap
 
 Open **Updates**, check for a stable release, then choose **Download update**. Tote verifies the APK's size, SHA-256, package/version, Android requirement and pinned production signing identity. **Install update** blocks until all unsent drafts are copied or explicitly discarded, including drafts for removed computers. Android may ask you to allow installations from Tote; after returning, tap **Install update** again. Android still requires its own installation confirmation. Nothing installs automatically when you return from settings or reopen the app. Computer sessions keep running.
 
-A canceled/failed download can be retried. A completed download is checked again after restart and before installation. APK previews and old-key rollbacks are refused. The first updater-capable production release must be installed manually. Test permission denial, cancel/back, successful upgrade and data/Tailscale retention on a physical Android 13+ phone before publishing; renderer/native/emulator tests do not replace that check. See [update recovery](../docs/self-updates.md).
+A canceled/failed download can be retried. A completed download is checked again after restart and before installation. APK previews and old-key rollbacks are refused. Test permission denial, cancel/back, successful upgrade and data/Tailscale retention on a physical Android 13+ phone before publishing; renderer/native/emulator tests do not replace that check. See [update recovery](../docs/self-updates.md).

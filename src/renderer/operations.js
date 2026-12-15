@@ -104,7 +104,10 @@
       const open = Array.isArray(devices) ? devices : [];
       const connected = new Set(open.map(d => d.key));
       for (const [key,record] of records) if (key && !connected.has(key)) record.online = false;
-      await Promise.all([collect({key:'',name:'This computer'}),...open.map(collect)]);
+      // The local client owns reconnection. An absent host cannot answer
+      // polls, even when another device is currently on screen.
+      const local = {key:'',name:'This computer',up:!sliceFor('')?.deviceDown};
+      await Promise.all([collect(local),...open.map(collect)]);
     })().finally(() => {
       running = null;
       schedule(!panel.hidden ? 2300 : document.hidden ? 12000 : 5000);

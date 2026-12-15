@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('tote',api);
 `);
 const writes = [], resizes = [], spawns = [], errors = [], notices = [];
 let preferences = {setupDone:true,notifyAgents:true};
-let win, selected = '', remoteUp = true, server, primary, phone;
+let win, selected = '', remoteUp = true, server, primary, phone, localReads = 0;
 const remote = {key:'studio',name:'Studio PC',address:'fixture',port:1};
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
@@ -80,7 +80,9 @@ ipcMain.handle('fixture',(_e,name,args) => {
     case 'findFiles': return call(args[1],'workspace:find',args[0]);
     case 'readDoc': return call(args[1],'workspace:readDoc',args[0]);
     case 'changes': return call(args[1],'workspace:changes',args[0]);
-    case 'opsSnapshot': return call(args[0],'ops:snapshot');
+    case 'opsSnapshot':
+      if (!args[0]) localReads++;
+      return call(args[0],'ops:snapshot');
     case 'opsTasks': return call(args[1],'ops:tasks',args[0]);
     case 'opsAction': return call(args[1],'ops:action',args[0]);
     case 'opsNotify': notices.push(args); return true;
@@ -304,6 +306,14 @@ async function test() {
   await run("AgentCenter.fresh()"); await run("AgentCenter.fresh()");
   assert.equal(notices.filter(n=>n[1]==='due').length,1,'one notice when a scheduled task becomes ready');
   assert.equal(writes.length,2,'a due reminder never runs the task');
+  await run("sliceFor('').deviceDown=true; AgentCenter.fresh()");
+  const before = localReads;
+  await run("AgentCenter.fresh()");
+  assert.equal(localReads,before,'do not poll a disconnected background host');
+  assert.equal(await run("document.querySelectorAll('.open-agent:disabled').length"),2);
+  await run("sliceFor('').deviceDown=false; AgentCenter.fresh()");
+  assert(localReads>before,'refresh after the host returns');
+  assert.equal(await run("document.querySelectorAll('.open-agent:disabled').length"),0);
   remoteUp = false;
   await run('AgentCenter.refresh()');
   assert(await run("document.getElementById('inbox-summary').textContent.includes('offline')"));

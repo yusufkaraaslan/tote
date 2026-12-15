@@ -2119,7 +2119,7 @@ async function renderDeviceMenu() {
   const sh = res.share || {};
   note(sh.on ? 'This machine is shared on ' + sh.address + '.'
     : sh.error ? 'Sharing this machine failed: ' + sh.error
-    : 'This machine is not shared — Settings → Behavior to turn it on.');
+    : 'To share this computer, open Settings → Devices.');
 }
 
 function closeDeviceMenu(restore=false) {

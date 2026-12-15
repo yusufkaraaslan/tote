@@ -168,6 +168,11 @@ async function viewer() {
   assert.equal(await run('changeWorkspaceFolder(activeWorkspace())'), false);
   fs.writeFileSync(file(dir),'Someone else');
   await run('recheckDocs()');
+  // A watcher can supersede the explicit recheck. Wait for the winning
+  // read to surface the conflict before testing Ctrl+S on a known conflict.
+  await wait("docState(did).conflict?.file?.text === 'Someone else' && focusedDoc()?.id === did");
+  win.focus();
+  await wait('document.hasFocus()');
   win.webContents.sendInputEvent({type:'keyDown', keyCode:'S',modifiers:['control']});
   win.webContents.sendInputEvent({type:'keyUp', keyCode:'S',modifiers:['control']});
   await wait("!!document.querySelector('dialog.compare-dialog[open]')");
@@ -176,6 +181,7 @@ async function viewer() {
   fs.writeFileSync(file(dir),'Second change');
   await choose('overwrite');
   await run('recheckDocs()');
+  await wait("docState(did).conflict?.file?.text === 'Second change' && !docState(did).saving");
   assert.equal(disk(),'Second change');
   await run('void saveDoc(did)');
   await choose('overwrite');
@@ -184,6 +190,7 @@ async function viewer() {
   await input('Keep me');
   fs.unlinkSync(file(dir));
   await run('recheckDocs()');
+  await wait("docState(did).conflict?.reason === 'missing'");
   await run('void saveDoc(did)');
   await choose('create');
   await wait('!isDirty(did)');

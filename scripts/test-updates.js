@@ -122,10 +122,25 @@ test('production manifests require selected artifacts and reject excluded platfo
   const manifest=path.join(out,'release-manifest.json');
   A.manifest(out,true);
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest)).releasePlatforms,productionPlatforms(release));
+  const {checkInventory}=require('./sign-release-manifest');
+  const signed=JSON.parse(fs.readFileSync(manifest)), proof=path.join(out,'release-manifest.json.sig');
+  const extra=path.join(out,'unrelated.bin'), receipt=path.join(out,A.group(signed.releasePlatforms[0],'arm64')+'.json');
+  // Check inventory independently of the signature and digest tests.
+  fs.writeFileSync(proof,'fixture');
+  checkInventory(out,signed);
+  fs.writeFileSync(extra,'unlisted');
+  assert.throws(()=>checkInventory(out,signed),/Unexpected/);
+  fs.rmSync(extra);
+  const prior=fs.readFileSync(receipt);
+  fs.writeFileSync(receipt,prior.toString().replace('"signed": true','"signed":false'));
+  assert.throws(()=>checkInventory(out,signed),/receipt differs/);
+  fs.writeFileSync(receipt,prior);
+  fs.rmSync(proof);
+  assert.throws(()=>checkInventory(out,signed),/Incomplete/);
   fs.rmSync(manifest);fs.rmSync(path.join(out,'SHA256SUMS'));
   const excluded=Object.keys(extensions).find(p=>!productionPlatforms(release).includes(p));
   if(excluded){fs.writeFileSync(path.join(out,excluded+'.json'),'{}');assert.throws(()=>A.manifest(out,true),/Unexpected/);fs.rmSync(path.join(out,excluded+'.json'));}
-  fs.rmSync(path.join(out,productionPlatforms(release)[0]+'.json'));
+  fs.rmSync(receipt);
   assert.throws(()=>A.manifest(out,true));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 const { signatureFile, signatureInput, verifyManifest, projectKey } = require('../src/main/releaseSignature');
 const { artifact } = require('../src/shared/updates');
 const { productionPlatforms } = require('./release-targets');
+const { group, metadataBytes, checkKinds } = require('./release-assets');
 
 function checkManifest(manifest, release) {
   const platforms = productionPlatforms(release);
@@ -58,6 +59,33 @@ function checkFiles(folder, manifest) {
     throw Error('Checksums differ from the signed manifest.');
 }
 
+// The draft step uploads the entire directory. Authenticate every package
+// and reconstruct the platform receipts, which older releases also publish.
+function checkInventory(folder, manifest) {
+  const { version, signed, files, releasePlatforms } = manifest;
+  const names = new Set(['release-manifest.json', signatureFile, 'SHA256SUMS']);
+  for (const platform of releasePlatforms) {
+    for (const arch of platform === 'darwin' ? ['arm64', 'x64'] : [undefined]) {
+      const entries = files.filter(f => f.platform === platform &&
+        (!arch || f.name.startsWith('Tote-' + version + '-mac-' + arch + '.')));
+      checkKinds(entries.map(f => f.name), platform, version, arch);
+      for (const { name } of entries) names.add(name);
+      const file = group(platform, arch) + '.json';
+      names.add(file);
+      const expected = metadataBytes(version, platform, signed, entries);
+      const receipt = path.join(folder, file);
+      const stat = fs.lstatSync(receipt);
+      if (!stat.isFile() || stat.size !== Buffer.byteLength(expected) || fs.readFileSync(receipt, 'utf8') !== expected)
+        throw Error('Platform receipt differs from the signed manifest.');
+    }
+  }
+  for (const file of fs.readdirSync(folder)) {
+    if (!names.delete(file) || !fs.lstatSync(path.join(folder, file)).isFile())
+      throw Error('Unexpected file in the release bundle.');
+  }
+  if (names.size) throw Error('Incomplete release bundle.');
+}
+
 function run(mode, folder) {
   const release = require('./release-version').check();
   const bytes = fs.readFileSync(path.join(folder, 'release-manifest.json'));
@@ -75,9 +103,10 @@ function run(mode, folder) {
   } else if (mode !== 'verify') throw Error('Expected sign or verify.');
   const manifest = verifyManifest(bytes, fs.readFileSync(file));
   checkManifest(manifest, release);
+  checkInventory(folder, manifest);
   checkFiles(folder, manifest);
   console.log('Verified project signature for Tote ' + release.version);
 }
 
 if (require.main === module) run(process.argv[2], process.argv[3]);
-module.exports = { signManifest, checkManifest, checkFiles };
+module.exports = { signManifest, checkManifest, checkFiles, checkInventory };

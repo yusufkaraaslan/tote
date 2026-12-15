@@ -14,7 +14,7 @@ if(!process.env.TOTE_PACKAGED_ASAR) {
  assert.equal(require(path.join(asar,'release.json')).version,expected);
  assert(fs.existsSync(path.join(asar,'src/renderer/vendor/xterm.js')));
  // Advisory-bearing build tools must never become runtime dependencies.
- for(const name of ['picomatch','minimatch','tinyglobby','node-gyp','app-builder-lib'])
+ for(const name of ['glob','tar','axe-core','picomatch','minimatch','tinyglobby','node-gyp','app-builder-lib'])
   assert(!fs.existsSync(path.join(asar,'node_modules',name)),`Build-only dependency shipped: ${name}`);
  const pty=require(path.join(asar,'node_modules/node-pty'));
  const shell=process.platform==='win32'?process.env.COMSPEC||'cmd.exe':'/bin/sh';

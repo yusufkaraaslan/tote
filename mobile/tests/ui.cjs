@@ -4,7 +4,7 @@ const {app,BrowserWindow}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const dir=process.env.TOTE_UI_DIR;app.setPath('userData',path.join(dir,'profile'));
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({show:false,width:390,height:844,webPreferences:{nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
+ const win=new BrowserWindow({show:false,autoHideMenuBar:true,useContentSize:true,width:390,height:844,webPreferences:{nodeIntegration:false,contextIsolation:true,backgroundThrottling:false}});
  const errors=[];win.webContents.on('console-message',(_e,_l,m)=>{if(/Uncaught|TypeError|ReferenceError/.test(m))errors.push(m);});
  const run=code=>win.webContents.executeJavaScript(code,true);
  const swipe = distance => run(`(() => {
@@ -86,6 +86,25 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#toggle-keys').click()");
   assert(await run("!document.querySelector('#keys').hidden && document.querySelector('#toggle-keys').getAttribute('aria-expanded')==='true'"));
   assert(await run("((s)=>s.scrollHeight-s.clientHeight-s.scrollTop<=1)(document.querySelector('#terminal-scroll'))"),'opening shortcuts keeps the prompt in view');
+  win.setContentSize(360,304);
+  await until("innerHeight<=304 && innerWidth===360");
+  await until("((s)=>s.scrollHeight-s.clientHeight-s.scrollTop<=1)(document.querySelector('#terminal-scroll'))");
+  await run("document.querySelector('#draft').value='A long message\\n'.repeat(18);document.querySelector('#draft').dispatchEvent(new Event('input'))");
+  assert(await run("document.querySelector('#stage').clientHeight>=120 && document.querySelector('#send').getBoundingClientRect().bottom<=innerHeight && document.querySelector('#send').offsetHeight>=48"),'Gboard leaves the terminal and Send usable with a long draft');
+  await run("document.querySelector('#more').click()");
+  assert(await run("document.querySelector('#workspace-tools').open && document.querySelector('#stage').clientHeight>=120"));
+  await run('backButton()');
+  assert(await run("document.querySelector('#workspace-tools').hidden && !document.querySelector('#workspace').hidden"));
+  await run("document.querySelector('#expand-draft').click()");
+  assert(await run("document.querySelector('#message-editor').open && document.querySelector('#message-text').value===document.querySelector('#draft').value"));
+  win.setContentSize(603,97);
+  await until('innerWidth===603');
+  assert(await run("document.querySelector('#editor-send').getBoundingClientRect().bottom<=innerHeight+1 && document.querySelector('#message-text').clientHeight>=60"));
+  await run("document.querySelector('#message-text').value='edited';document.querySelector('#message-text').dispatchEvent(new Event('input'));backButton()");
+  assert(await run("document.querySelector('#draft').value==='edited' && !document.querySelector('#message-editor').open"));
+  win.setContentSize(390,844);
+  await until('innerWidth===390');
+  await run("document.querySelector('#draft').value='';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#terminal-scroll').scrollTop=1e8");
   await run("document.querySelector('#toggle-keys').click()");
   await run("document.querySelector('#observe').click()");
   await until("document.querySelector('#terminal-access').textContent.includes('Read-only') && !document.querySelector('#take-control').disabled");
@@ -255,6 +274,13 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#terminal-scroll').scrollTop=document.querySelector('#terminal-scroll').scrollHeight-document.querySelector('#terminal-scroll').clientHeight-20;emitOutput('s1','\\r\\nnext wrapped message')");
   await until("document.querySelector('#terminal-text').textContent.includes('next wrapped message')");
   assert(await run("document.querySelector('#terminal-scroll').scrollTop+document.querySelector('#terminal-scroll').clientHeight < document.querySelector('#terminal-scroll').scrollHeight-20"),'new output preserves a short scroll into wrapped history');
+  await run("document.querySelector('#jump-latest').click();emitOutput('s1',Array.from({length:2120},(_,i)=>'\\r\\ncase '+i).join(''))");
+  await until("document.querySelector('#terminal-text').textContent.includes('case 2119')");
+  await run("document.querySelector('#terminal-scroll').scrollTop=122;window.beforeWindow=document.querySelector('#terminal-text').textContent;emitOutput('s1','\\r\\nnewest'.repeat(20))");
+  await until("!document.querySelector('#jump-latest').hidden");
+  assert(await run("document.querySelector('#terminal-text').textContent===beforeWindow && document.querySelector('#terminal-scroll').scrollTop===122 && document.querySelector('#jump-latest').textContent.includes('20 new lines')"),'rollover preserves the history currently being read');
+  await run("document.querySelector('#jump-latest').click()");
+  await until("document.querySelector('#terminal-text').textContent.includes('newest') && document.querySelector('#jump-latest').hidden");
   await run("document.querySelector('#reading-mode').click()");
   await until("terminalViewport().top===terminalViewport().bottom");
   await swipe(120);
@@ -269,7 +295,7 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#draft').value='Keep this draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#toggle-keys').click()");
   const arrows = ['up','down','left','right'];
   const shortcuts = [...arrows, ...arrows.map(k=>'shift-'+k)];
-  assert(await run("document.querySelector('#keys').scrollWidth<=document.querySelector('#keys').clientWidth && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=44 && b.offsetHeight>=44)"),'shortcut targets fit a narrow phone');
+  assert(await run("getComputedStyle(document.querySelector('#keys')).overflowX==='auto' && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=48 && b.offsetHeight>=48) && document.querySelector('#keys').offsetHeight<=52"),'shortcut targets fit a narrow phone');
   for(const key of shortcuts) await run(`document.querySelector('[data-key="${key}"]').click()`);
   assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites}).map(c=>c.a[0])`),
     ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data})),

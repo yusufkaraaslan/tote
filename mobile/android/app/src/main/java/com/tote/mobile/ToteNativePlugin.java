@@ -123,6 +123,21 @@ public class ToteNativePlugin extends Plugin {
     @PluginMethod public void diagnostics(PluginCall call) {
         JSObject result = new JSObject();
         result.put("tailscaleInstalled", getContext().getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn") != null);
+        // Return only a hint for setup. A connected computer is still verified
+        // with an authenticated probe, never by its network interface.
+        try {
+            boolean addressFound = false;
+            java.util.Enumeration<java.net.NetworkInterface> networks = java.net.NetworkInterface.getNetworkInterfaces();
+            while (networks != null && networks.hasMoreElements()) {
+                java.net.NetworkInterface network = networks.nextElement();
+                if (!network.isUp()) continue;
+                java.util.Enumeration<java.net.InetAddress> addresses = network.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    if (TailnetAddress.valid(addresses.nextElement().getHostAddress())) addressFound = true;
+                }
+            }
+            result.put("tailnetActive", addressFound);
+        } catch (java.net.SocketException | SecurityException ignored) { /* Visibility varies by device. */ }
         long bytes = 0, queued = 0; int frames = 0;
         for (SocketBudget budget : budgets.values()) { bytes += budget.bytes(); frames += budget.pendingFrames(); }
         for (WebSocket socket : sockets.values()) queued += socket.queueSize();

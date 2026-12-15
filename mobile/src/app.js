@@ -3,6 +3,7 @@ import { Terminal } from '@xterm/xterm';
 import { App } from '@capacitor/app';
 import { renderTerminalReading, TERMINAL_THEME } from './reading.js';
 import { attachTerminalTouch } from './terminalTouch.js';
+import { createPhoneChrome } from './phoneChrome.js';
 import { createNavigation } from './navigation.js';
 import { createFileBrowser } from './files.js';
 import { ComputerSearch } from './discovery.js';
@@ -36,7 +37,7 @@ let sizeController = null, observationConfirmed = false;
 const closedTerminals = new Set(load('tote.closedTerminals', []));
 let spaceEpoch = 0;
 let connectionEpoch = 0, paneEpoch = 0, refreshEpoch = 0, reconnectTimer, retry = 0, paused = false, busy = false, attached = null;
-let lastOutputTop = 0, readingTimer;
+let lastOutputTop = 0, lastReadingEnd = 0, readingTimer, unreadLines = 0, pendingReading = false;
 let wrapped = load('tote.wrapText', true);
 let alternateScreen = false, fitGrid = load('tote.fitGrid', true);
 const reading = () => wrapped && !alternateScreen;
@@ -70,6 +71,13 @@ function discoveryStatus() {
 async function findComputers() {
   clearTimeout(discoveryTimer);
   if (!discoveryInitialized || paused || selectedDevice) return;
+  Native.diagnostics().then(info => {
+    $('open-tailscale').hidden = info.tailscaleInstalled === false;
+    $('network-help').textContent = info.tailscaleInstalled === false
+      ? 'Install Tailscale on this phone, then connect with the same account as your computer.'
+      : info.tailnetActive === false ? 'No Tailscale connection detected. Open Tailscale and connect this phone.'
+      : '';
+  }).catch(() => { $('network-help').textContent = 'Check the Tailscale connection on this phone.'; });
   activeScan = null; await Discovery.stop().catch(() => {});
   if (paused || selectedDevice) return;
   activeScan = crypto.randomUUID(); search.reset(); availability.clear(); scanning = true; discoveryStatus();
@@ -93,7 +101,13 @@ const inputKey = () => draftKey(selectedDevice?.id, wsId, pane?.ref || pane?.id)
 function notify(message) { diagnosticLog.add('terminal', message); $('notice').textContent = message; $('notice').hidden = false; clearTimeout(messageTimer); messageTimer = setTimeout(() => $('notice').hidden = true, 6500); }
 function banner(message) { $('connection-banner').textContent = message; $('connection-banner').hidden = !message; }
 function rememberDraft() { if (selectedDevice && pane?.kind === 'term') drafts.set(inputKey(), $('draft').value); }
-function fitDraft() { const d = $('draft'); d.style.height = '44px'; d.style.height = Math.min(140, Math.max(44, d.scrollHeight + 2)) + 'px'; }
+const chrome = createPhoneChrome({key:inputKey, onInput:() => { rememberDraft(); controls(); }});
+function fitDraft() {
+  const d = $('draft'), follow = followingOutput();
+  d.style.height = '48px';
+  d.style.height = Math.min(140, Math.max(48, d.scrollHeight + 2)) + 'px';
+  if (follow && !pendingReading) revealOutput();
+}
 function observerKey() { return 'tote.observe.' + inputKey(); }
 function inputBlocked() { return sessionStorage.getItem(observerKey()) === 'observe' || accessPending.has(inputKey()); }
 function renderAccess() {
@@ -154,6 +168,8 @@ $('add-device').onsubmit = e => {
   } catch (e) { notify(e.message); }
 };
 function stopConnection() {
+  chrome.dismiss();
+  resetReading();
   fileBrowser.close();
   sharedPane?.dispose(); sharedPane = null; webProviders = [];
   connectionEpoch++; spaceEpoch++; refreshEpoch++; paneEpoch++; clearTimeout(reconnectTimer); clearInterval(polling);
@@ -254,7 +270,9 @@ const navigation = createNavigation({
   onPane: id => showPane(group?.panes.find(p => p.id === id)).catch(e => notify(e.message)),
 });
 function renderNavigation() {
-  $('space-label').textContent = spaces.find(w => w.id === wsId)?.name || 'Connecting…';
+  chrome.render({title:pane?.title, group:group?.name, workspace:spaces.find(w => w.id === wsId)?.name || 'Connecting…',
+    computer:selectedDevice?.name, kind:pane?.kind, observing:inputBlocked(), ready:ready && !busy,
+    access:$('terminal-access').hidden ? '' : $('terminal-access').textContent});
   $('pane-label').textContent = pane?.title || 'No terminal selected';
   $('group-label').textContent = group?.name || '';
   Object.assign($('workspace').dataset,{space:wsId || '',group:group?.id || '',pane:pane?.id || '',ready:String(ready && !busy)});
@@ -266,6 +284,7 @@ async function changeGroup(id) {
   await showPane(chosen);
 }
 async function showPane(next) {
+  resetReading();
   fileBrowser.close();
   sharedPane?.dispose(); sharedPane = null;
   rememberDraft(); const token = ++paneEpoch, c = client;
@@ -298,6 +317,7 @@ async function showPane(next) {
   if (!term) {
     term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: terminalFont, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
     term.open($('terminal'));
+    term.onLineFeed(() => { if (reading()) unreadLines = Math.min(1000, unreadLines + 1); });
     attachTerminalTouch($('terminal-scroll'), term, () => paneEpoch,
       () => ready && !busy && attached === pane?.ref && !inputBlocked() && !closing.has(inputKey()) && pane?.session?.alive);
     term.onData(data => { if (!TermReports.isTermReport(data)) writeInput(data).catch(e => notify(e.message)); });
@@ -335,7 +355,7 @@ async function showPane(next) {
     onParsed: p => {
       if (token !== paneEpoch) return;
       if (alternateScreen !== (term.buffer.active.type === 'alternate')) applyReadingMode();
-      else if (reading()) { if (p.replay) renderReading(true); else scheduleReading(); }
+      else if (reading()) { if (p.replay) renderReading(true); else if (p.data) scheduleReading(); }
       else if (p.replay || (p.follow && followingOutput())) revealOutput();
     },
   });
@@ -388,7 +408,12 @@ function followingOutput() {
 function revealOutput() {
   if (!term || $('terminal-scroll').hidden) return;
   if (alternateScreen) return;
-  if (reading()) { $('terminal-scroll').scrollTop = $('terminal-scroll').scrollHeight; return; }
+  if (reading()) {
+    const el = $('terminal-scroll');
+    el.scrollTop = el.scrollHeight;
+    lastReadingEnd = el.scrollTop;
+    return;
+  }
   term.scrollToBottom();
   const screen = $('terminal').querySelector('.xterm-screen');
   const rowHeight = screen?.getBoundingClientRect().height / term.rows || cellSize().height;
@@ -396,18 +421,44 @@ function revealOutput() {
   scroller.scrollTop = Math.max(0, (term.buffer.active.cursorY + 2) * rowHeight + 16 - scroller.clientHeight);
   lastOutputTop = scroller.scrollTop;
 }
-function renderReading(forceFollow = false) {
-  if (!term || !reading()) return;
-  const follow = forceFollow || followingOutput();
-  renderTerminalReading($('terminal-text'), term.buffer.active, {theme:term.options.theme,brightBold:term.options.drawBoldTextInBrightColors});
-  if (follow) revealOutput();
+// When the 2,000-row window rolls, hold the visible snapshot in place. xterm still
+// parses and acknowledges every packet. Rebuild just once when returning
+// to the prompt, even if the entire 2,000-row reading window rolled over.
+function resetReading() {
+  clearTimeout(readingTimer); readingTimer = null;
+  pendingReading = false; unreadLines = 0; $('jump-latest').hidden = true;
 }
+function renderReading(forceFollow = false) {
+  if (!term || !reading() || $('terminal-scroll').hidden) return;
+  if (!forceFollow && (pendingReading || !followingOutput())) {
+    pendingReading = true;
+    const count = unreadLines === 1000 ? '999+' : String(unreadLines);
+    $('jump-latest').textContent = (unreadLines ? count + ' new ' + (unreadLines === 1 ? 'line' : 'lines') : 'New output') + ' · Latest ↓';
+    $('jump-latest').hidden = false;
+    if (term.buffer.active.length < 2000) {
+      const offset = $('terminal-scroll').scrollTop;
+      renderTerminalReading($('terminal-text'), term.buffer.active, {theme:term.options.theme,brightBold:term.options.drawBoldTextInBrightColors});
+      $('terminal-scroll').scrollTop = offset;
+    }
+    return;
+  }
+  resetReading();
+  renderTerminalReading($('terminal-text'), term.buffer.active, {theme:term.options.theme,brightBold:term.options.drawBoldTextInBrightColors});
+  revealOutput();
+}
+$('jump-latest').onclick = () => renderReading(true);
+$('terminal-scroll').addEventListener('scroll', () => {
+  if (!reading() || !followingOutput()) return;
+  lastReadingEnd = $('terminal-scroll').scrollTop;
+  if (pendingReading) renderReading(true);
+});
 function scheduleReading() {
   if (!reading() || readingTimer) return;
   const token = paneEpoch;
   readingTimer = setTimeout(() => { readingTimer = null; if (token === paneEpoch) renderReading(); }, 60);
 }
 function applyReadingMode() {
+  resetReading();
   alternateScreen = term?.buffer.active.type === 'alternate';
   const scroller = $('terminal-scroll');
   scroller.classList.toggle('reading', reading());
@@ -431,7 +482,10 @@ $('reading-mode').onclick = () => {
 applyReadingMode();
 new ResizeObserver(() => {
   if (alternateScreen) layoutTerminal();
-  else if (followingOutput()) revealOutput();
+  // When the keyboard shrinks the stage, the old bottom is already
+  // several lines above the new one by the time this callback fires.
+  else if (followingOutput() || (reading() && !pendingReading &&
+      Math.abs($('terminal-scroll').scrollTop - lastReadingEnd) <= 1)) revealOutput();
 }).observe($('stage'));
 function hostEvent(event, p) {
   if (event === 'pty:data' && p.id === attached && term) {
@@ -460,7 +514,10 @@ async function closeTerminal() {
   try {
     // Capture the session and connection before awaiting; never retry a kill
     // after reconnecting or redirect it to a newly selected pane/device.
-    if (hasSession) await c.call('pty:kill', [{ id }]);
+    if (hasSession && pane.session.runId) {
+      const result = await c.call('pty:stop', [[{ id, wsId:space, runId:pane.session.runId, alive:!!pane.session.alive }]]);
+      if (result?.stopped !== 1) throw Error('Host did not confirm the stop.');
+    } else if (hasSession) await c.call('pty:kill', [{ id }]);
     closedTerminals.add(key);
     save('tote.closedTerminals', [...closedTerminals]);
     if (c === client && epoch === connectionEpoch && wsId === space) {
@@ -520,11 +577,9 @@ $('toggle-keys').onclick = () => {
   $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden));
   if (follow) revealOutput();
 };
-$('more').onclick = () => { $('workspace-tools').hidden = !$('workspace-tools').hidden; $('more').setAttribute('aria-expanded',String(!$('workspace-tools').hidden)); };
 $('refresh').onclick = () => $('file-view').hidden ? refresh().catch(e => notify(e.message)) : fileBrowser.refresh();
 $('fit').onclick = async () => {
   if (!term || !attached || inputBlocked() || !confirm('Resize the shared terminal to this phone? Other viewers will see the new size too.')) return;
-  $('workspace-tools').hidden = true; $('more').setAttribute('aria-expanded','false');
   const cell = cellSize();
   const cols = Math.max(20, Math.floor(($('stage').clientWidth - 34) / cell.width)), rows = Math.max(6, Math.floor(($('stage').clientHeight - 16) / cell.height));
   const stream = termStream;
@@ -599,11 +654,6 @@ function showWebDialog() {
   $('web-dialog').showModal();
 }
 $('open-web').onclick = showWebDialog;
-$('workspace-tools').addEventListener('click', e => {
-  if (!e.target.closest('button')) return;
-  $('workspace-tools').hidden = true;
-  $('more').setAttribute('aria-expanded', 'false');
-});
 $('cancel-web').onclick = () => { $('web-dialog').close(); $('web-url').value = ''; };
 $('web-form').onsubmit = e => { e.preventDefault(); openWeb($('web-url').value); };
 $('new-terminal').onclick = async () => {
@@ -791,6 +841,20 @@ async function init() {
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
   await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { stopSearch(); cancelVoice(); rememberDraft(); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
-  await App.addListener('backButton', () => { if ($('updates-dialog').open) $('updates-dialog').close(); else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close(); else if (navigation.isOpen()) navigation.close(); else if ($('recording').open) cancelVoice(); else if ($('web-dialog').open) { $('web-dialog').close(); $('web-url').value = ''; } else if ($('new-dialog').open) $('new-dialog').close(); else if (fileBrowser.back()) return; else if (!$('file-view').hidden) { const terminal = group?.panes.find(p => p.kind === 'term' && !p.unavailable); if (terminal) showPane(terminal).catch(e => notify(e.message)); else home(); } else if (selectedDevice) home(); else App.exitApp(); });
+  await App.addListener('backButton', () => {
+    if ($('updates-dialog').open) $('updates-dialog').close();
+    else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close();
+    else if (navigation.isOpen()) navigation.close();
+    else if ($('recording').open) cancelVoice();
+    else if ($('web-dialog').open) { $('web-dialog').close(); $('web-url').value = ''; }
+    else if ($('new-dialog').open) $('new-dialog').close();
+    else if (chrome.back() || fileBrowser.back()) return;
+    else if (!$('keys').hidden) $('toggle-keys').click();
+    else if (!$('file-view').hidden) {
+      const terminal = group?.panes.find(p => p.kind === 'term' && !p.unavailable);
+      if (terminal) showPane(terminal).catch(e => notify(e.message)); else home();
+    } else if (selectedDevice) home();
+    else App.exitApp();
+  });
 }
 init().catch(e => notify('Android initialization failed: ' + e.message));

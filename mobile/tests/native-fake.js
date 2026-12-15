@@ -102,6 +102,7 @@ export function socketFactory(url){
         } else r={entries};
         break;
       }
+      case 'workspace:find':r={files:[{path:'notes.md',excerpt:'Review this document',line:1}]};break;
       case 'workspace:changes':r=m.a[0].type==='list'?{commit:'abc123',rows:[{path:'migration.js',scope:'working',code:'modified',revision:'1'}]}:
         {added:1,deleted:1,hunks:[{oldStart:20,oldLines:2,newStart:20,newLines:2,lines:[' function load(save) {','-  return save;','+  return migrate(save);']} ]};break;
       case 'workspace:readDoc':r={kind:'text',text:'# Notes\n<script>untrusted</script>'};break;

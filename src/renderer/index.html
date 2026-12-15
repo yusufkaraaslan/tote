@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="operations.css" />
   <link rel="stylesheet" href="../shared/review.css" />
+  <link rel="stylesheet" href="../shared/finder.css" />
 </head>
 <body>
   <div id="app">
@@ -59,7 +60,7 @@
         <span id="clock"></span>
       </div>
     </aside>
-    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
+    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="btn-search" aria-haspopup="dialog">Search</button><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
 
     <div id="main">
       <section id="agent-inbox" hidden aria-labelledby="inbox-title">
@@ -413,6 +414,8 @@
   <script src="../shared/fileTransfer.js"></script>
   <script src="remoteWeb.js"></script>
   <script src="../shared/review.js"></script>
+  <script src="../shared/search.js"></script>
+  <script src="../shared/finder.js"></script>
   <script src="../shared/inbox.js"></script>
   <script src="../shared/agentHooks.js"></script>
   <script src="sessionSafety.js"></script>
@@ -420,6 +423,7 @@
   <script src="app.js"></script>
   <script src="closeSafety.js"></script>
   <script src="operations.js"></script>
+  <script src="search.js"></script>
   <script src="deviceAccess.js"></script>
 </body>
 </html>

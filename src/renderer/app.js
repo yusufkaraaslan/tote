@@ -2465,6 +2465,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     const selected = term.getSelection();
     if (selected) menu.appendChild(ctxItem('Copy', () => clip.copy(selected)));
     else menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(term)));
+    menu.appendChild(ctxItem('Find in terminal…', () => window.WorkspaceSearch.show('terminal',term)));
     menu.appendChild(ctxItem('Paste', clip.paste));
     menu.appendChild(ctxItem('Select all', () => term.selectAll()));
     menu.classList.remove('hidden');
@@ -2538,7 +2539,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   };
   const ALT_ARROW = { ArrowUp: 'A', ArrowDown: 'B' };
   term.attachCustomKeyEventHandler((e) => {
-    if (!clip.key(e)) return false;
+    if (window.WorkspaceSearch?.shortcut(e) || !clip.key(e)) return false;
     if (e.type !== 'keydown') return true;
     if (e.altKey && !e.ctrlKey && !e.metaKey && ALT_ARROW[e.key]) {
       // xterm modifier code: 1 + Shift(1) + Alt(2)
@@ -2862,7 +2863,7 @@ function mountLeaf(lf) {
     const doc = (wsViews().docs || []).find((d) => d.id === lf.ref);
     if (!doc) return null;                       // stale leaf from a previous run
     const p = paneShell(key, doc.path);
-    if (!state.docs.has(doc.id)) loadDoc(doc.id);  // first showing: read from disk
+    if (!state.docs.has(doc.id)) p.loading = loadDoc(doc.id);  // first showing: read from disk
     return p;
   }
   if (lf.kind === 'term') {
@@ -3288,6 +3289,7 @@ function paneMenu(e, leafId) {
   const t = lf?.kind === 'term' && state.terms.get(lf.ref);
   if (t) {
     menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(t.term)));
+    menu.appendChild(ctxItem('Find in terminal…', () => window.WorkspaceSearch.show('terminal',t.term)));
     window.AgentCenter?.termMenu(t, menu);
   }
   const accessAction = (label, mode) => {

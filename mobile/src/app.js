@@ -15,6 +15,9 @@ import { Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative,
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
+import Finder from '../../src/shared/finder.js';
+import Search from '../../src/shared/search.js';
+import Clipboard from '../../src/renderer/termclipboard.js';
 import Review from '../../src/shared/review.js';
 import TermReports from '../../src/renderer/termreports.js';
 import Updates from '../../src/shared/updates.js';
@@ -153,6 +156,7 @@ function controls() {
   $('send').disabled = !writable || sending.has(inputKey()) || !$('draft').value.trim();
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
   renderNavigation();
+  $('find').disabled = !ready || busy || (restricted && (pane?.kind !== 'term' || !term));
   $('changes').disabled = !ready || busy || restricted;
   $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
@@ -718,7 +722,26 @@ const fileTransfers = FileTransfer.actions({
   },
 });
 const fileBrowser = createFileBrowser(fileTransfers);
-let review;
+let review, finder;
+$('find').onclick = () => {
+  const c = client, space = wsId, current = pane?.kind === 'term' && term;
+  const check = () => {
+    if (!ready || busy || c !== client || space !== wsId || restricted) throw Error('Computer changed. Reopen Search.');
+  };
+  finder = Finder.show({
+    where:[spaces.find(w => w.id === space)?.name,selectedDevice.name].join(' · '),
+    search:Search, notify,
+    initial:current ? 'terminal' : 'files',
+    terminal:current && (() => Clipboard.bufferText(current.buffer.active)),
+    files:!restricted && (async req => {
+      if (!req.cancel) check();
+      const result = await c.call('workspace:find',[{...req,wsId:space}]);
+      if (!req.cancel) check();
+      return result;
+    }),
+    openFile:async ({path}) => {check(); await showPane({id:'_files',kind:'doc',path,title:path});},
+  });
+};
 $('changes').onclick = () => {
   const c = client, space = wsId;
   const check = () => {
@@ -1026,7 +1049,8 @@ async function init() {
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
   await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
   await App.addListener('backButton', () => {
-    if (review?.dialog.open) review.back();
+    if (finder?.dialog.open) finder.dialog.close();
+    else if (review?.dialog.open) review.back();
     else if ($('drafts-dialog').open) $('drafts-dialog').close();
     else if ($('updates-dialog').open) $('updates-dialog').close();
     else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close();

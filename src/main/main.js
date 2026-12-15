@@ -503,7 +503,8 @@ app.on('web-contents-created', (event, contents) => {
     const tick = input.control && !input.alt && !input.meta && input.key === '`';
     const mod = mac && input.meta && input.alt
       && /^(Arrow(Up|Down|Left|Right)|Key[FWE]|Digit[1-9])$/.test(input.code);
-    if (!pane && !tick && !mod) return;
+    const palette = cmd && input.shift && !input.alt && input.code === 'KeyK';
+    if (!pane && !tick && !mod && !palette) return;
     event.preventDefault();
     contents.hostWebContents.send('win:key', {
       key: input.key, code: input.code,
@@ -547,7 +548,7 @@ function route(e, name, args) {
   const targetedTerminal = (['pty:write', 'pty:resize'].includes(name) && args.length === 2) ||
     name === 'pty:submit' || name === 'pty:stop' || name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
   if ((name === 'workspaces:list' && args.length) || name.startsWith('ops:') || name === 'workspace:saveDoc' || (name === 'workspace:readDoc' && typeof args[1] === 'string') ||
-      name === 'workspace:changes' || name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
+      name === 'workspace:find' || name === 'workspace:changes' || name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
     const key = args.pop();
     if (typeof key !== 'string') return Promise.reject(new Error('Request needs a device'));
     d = key ? viewing.get(e.sender.id)?.devices.get(key) : null;

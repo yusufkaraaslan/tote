@@ -206,3 +206,4 @@ button.icon, #nav-toggle { display:grid; place-items:center; width:48px; height:
 #request-status { margin:0 0 8px }
 
 #workspace.restricted :is(#composer,#keys,#quick-files,#close-terminal) { display:none !important }
+#mobile-inbox #inbox-search { margin:6px 0; min-height:48px; padding:8px 12px; width:100%; background:#111210; color:var(--fg,#eee); border:1px solid #41433a; border-radius:7px; font:15px system-ui; }

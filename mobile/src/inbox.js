@@ -30,12 +30,21 @@ export function createInbox(open) {
     button.onclick = () => open(row.device.device,Inbox.destination(row));
     return button;
   }
+  let current = [];
+  const field = $('inbox-search');
+  field.oninput = () => render(current);
   function render(devices) {
+    current = devices;
     for (const id of previews.keys()) if (!devices.some(d => d.id === id)) previews.delete(id);
     const all = devices.map(device => ({device,key:device.id,name:device.name,...previews.get(device.id)}));
     const model = Inbox.index(all);
     const priority = [...model.waiting,...model.review];
-    const other = model.rows.filter(r => !r.device.online || !(r.waiting || r.review));
+    const query = field.value.trim();
+    const matches = Inbox.search(priority,query);
+    const other = Inbox.search(model.rows.filter(r => !r.device.online || !(r.waiting || r.review)),query);
+    field.hidden = !query && model.rows.length < 2;
+    $('inbox-no-matches').hidden = !query || !!(other.length + matches.length);
+    if (query) $('inbox-all').open = true;
     $('mobile-inbox').hidden = !all.length;
     const messages = [];
     if (model.offline.length) messages.push('Status unknown · ' + model.offline.map(d => d.name).join(', '));
@@ -45,7 +54,7 @@ export function createInbox(open) {
     $('inbox-warning').textContent = messages.join('\n');
     $('inbox-count').textContent = priority.length ? priority.length + ' to check'
       : model.live.length ? model.live.length + ' live' : messages.length ? '' : 'No live sessions';
-    $('inbox-attention').replaceChildren(...priority.map(card));
+    $('inbox-attention').replaceChildren(...matches.map(card));
     $('inbox-all').hidden = !other.length;
     $('inbox-all').querySelector('summary').textContent = (priority.length ? 'Other sessions' : 'Sessions') + ' (' + other.length + ')';
     $('inbox-sessions').replaceChildren(...other.map(card));

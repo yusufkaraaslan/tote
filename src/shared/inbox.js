@@ -43,6 +43,11 @@
       live:rows.filter(r => r.device.online && r.alive)};
   }
   function search(rows, text) {
+    const search = typeof module === 'object' && module.exports ? require('./search') : root.ToteSearch;
+    if (search) {
+      const matches = search.query(text);
+      return rows.filter(row => matches(row.title,row.workspace,row.device.name,row.label,row.profileId));
+    }
     const keywords = text.toLowerCase().trim().split(/\s+/);
     return rows.filter(row => {
       const target = [row.title,row.workspace,row.device.name,row.label,row.profileId].join(' ').toLowerCase();

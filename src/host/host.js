@@ -53,6 +53,7 @@ class Host {
       if (v) v.send(ev, payload);
     });
     this.operations = new Operations(this);
+    this.search = new (require('./search').WorkspaceSearch)();
     this.methods = methods(this);
     this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
     this.uploads = new Map();   // upload id -> { dir, file, wsId, providerId }
@@ -71,6 +72,7 @@ class Host {
 
   removeViewer(id) {
     this.fileTransfers.drop(id);
+    this.search.cancel(id);
     this.webPanes.remove(id);
     this.sessions.detachAll(id);
     this.viewers.delete(id);
@@ -322,6 +324,7 @@ function methods(host) {
       if (request?.wsId !== ctx.wsId || ws.activeId() !== ctx.wsId) throw Error('Selected workspace changed');
       return ws.listDirectory(request);
     },
+    'workspace:find': (ctx, request) => host.search.call(ctx,host.ws(ctx),request),
     'workspace:changes': (ctx, request) => require('./changes').changes(host.ws(ctx),request),
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
     'workspace:readDoc': (ctx, rel) => Documents.read(host.ws(ctx), rel),

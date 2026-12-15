@@ -23,7 +23,7 @@ const HOST = new Set([
   'web:providers', 'web:pane',
   'device:diagnostics', 'device:settings', 'device:setKeepAwake', 'device:peers',
   'remote:connect', 'remote:state', 'remote:disconnect',
-  'workspace:getRoot', 'workspace:changes', 'workspace:tree', 'workspace:read', 'workspace:readDoc',
+  'workspace:getRoot', 'workspace:find', 'workspace:changes', 'workspace:tree', 'workspace:read', 'workspace:readDoc',
   'workspace:saveDoc', 'workspace:write', 'workspace:createFile', 'workspace:createFolder', 'workspace:rename',
   'workspace:trash', 'workspace:transfer',
   'config:getCliProfiles', 'config:saveCliProfiles',

@@ -977,4 +977,4 @@ class WorkspaceManager {
   }
 }
 
-module.exports = { WorkspaceManager, originApp, docKind, expandTilde };
+module.exports = { WorkspaceManager, originApp, docKind, expandTilde, skipper };

@@ -59,6 +59,9 @@ app.whenReady().then(async()=>{
   assert.equal(await run("localStorage.getItem('tote.devices').includes('question-a')"),false);
   if (process.env.TOTE_UI_EVIDENCE) await new Promise(r=>setTimeout(r,200));
   if (process.env.TOTE_UI_EVIDENCE) fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'phone-inbox.png'),(await win.webContents.capturePage()).toPNG());
+  await run("document.querySelector('#inbox-search').value='test server codex';document.querySelector('#inbox-search').dispatchEvent(new Event('input'))");
+  assert(await run("document.querySelector('#inbox-attention button') && document.querySelector('#inbox-all').hidden"));
+  await run("document.querySelector('#inbox-search').value='';document.querySelector('#inbox-search').dispatchEvent(new Event('input'))");
   await run("testState.offline=true;document.querySelector('#scan').click()");
   await until("document.querySelector('#inbox-warning').textContent.includes('Status unknown · Test server') && document.querySelector('#inbox-sessions button:disabled')");
   await run("testState.offline=false;document.querySelector('#scan').click()");
@@ -183,6 +186,18 @@ app.whenReady().then(async()=>{
     [['s1','work','run-s1','question-a']]);
   await until("document.querySelector('#request-status').textContent.includes('Awaiting confirmation')");
   await until("terminalText().includes('REPLY draft A')");
+  await run("document.getElementById('more').click();document.getElementById('find').click()");
+  await run("document.querySelector('.find-input').value='REPLY';document.querySelector('.find-input').dispatchEvent(new Event('input'))");
+  await until("document.querySelector('.find-snippet mark')?.textContent==='REPLY'");
+  assert.equal(await run("testCalls.filter(c=>c.m==='workspace:find').length"),0);
+  await run("document.querySelector('.find-tabs button').click()");
+  assert.equal(await run("document.querySelector('.find-input').value"),'');
+  await run("document.querySelector('.find-option input').click();document.querySelector('.find-input').value='review';document.querySelector('.find-input').dispatchEvent(new Event('input'))");
+  await until("document.querySelector('.find-result')?.textContent.includes('notes.md')");
+  assert.equal(await run("testCalls.filter(c=>c.m==='workspace:find' && c.a[0].contents && c.a[0].wsId==='work').length"),1);
+  await run('backButton()');
+  await until("!document.querySelector('.finder[open]')");
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),1);
   await run("document.getElementById('more').click();document.getElementById('changes').click()");
   await until("document.querySelector('.review-file')");
   await run("document.querySelector('.review-file').click()");

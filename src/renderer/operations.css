@@ -82,7 +82,7 @@
 .html-gate button { min-height:34px; margin:4px 10px 0 0; }
 .html-gate button:last-child { color:var(--accent); }
 
-#btn-changes { padding:3px 10px; line-height:20px; color:#cbccbf; }
+#btn-search, #btn-changes { padding:3px 10px; line-height:20px; color:#cbccbf; }
 .device-observer #btn-changes { display:none; }
 .ops-row-actions { display:flex; flex-direction:column; gap:4px; padding:4px 0; }
 #agent-inbox .ops-session button.ops-changes { color:#b3cee6; }

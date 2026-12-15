@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('tote', {
   getRoot: () => ipcRenderer.invoke('workspace:getRoot'),
   tree: () => ipcRenderer.invoke('workspace:tree'),
   readFile: (rel) => ipcRenderer.invoke('workspace:read', rel),
+  findFiles: (request,key) => ipcRenderer.invoke('workspace:find',request,key),
   changes: (request,key) => ipcRenderer.invoke('workspace:changes',request,key),
   readDoc: (rel, ...device) => ipcRenderer.invoke('workspace:readDoc', rel, ...device),
   saveDoc: (request, device) => ipcRenderer.invoke('workspace:saveDoc', request, device),

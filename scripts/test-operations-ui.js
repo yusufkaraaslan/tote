@@ -51,12 +51,19 @@ function make(key, space, entries) {
 
 const local = make('','Website',[['same','Research'],['docs','Copy review']]);
 const peer = make('studio','Game prototype',[['tests','Build checks'],['same','Save migration'],['assets','Art review']]);
+const permissions = new (require('../src/host/access').DeviceAccess)(local.cfg,()=>null,async()=>({
+  backend:'Running',peers:[{id:'test-android',name:'Phone',os:'Android',ip4:'100.64.1.2',ours:true,online:true}],
+}));
 const target = peer.sessions.map.get('same').meta;
 Signals.observe(target,'reply');
 const byKey = key => key ? peer : local;
 const call = (key,m,...args) => byKey(key).call(m,'desktop',args);
 ipcMain.handle('fixture',(_e,name,args) => {
   switch(name) {
+    case 'deviceAccess': return permissions.list();
+    case 'setDeviceAccess': return permissions.change(args[0]);
+    case 'devicesList': return {self:{name:'This computer'},devices:[]};
+    case 'deviceSettings': return {};
     case 'opsSnapshot': return call(args[0],'ops:snapshot');
     case 'opsAction': return call(args[1],'ops:action',args[0]);
     case 'opsNotify': notices.push(args); return true;
@@ -64,7 +71,7 @@ ipcMain.handle('fixture',(_e,name,args) => {
     case 'getViewsSnapshot': return call(args[0],'views:snapshot');
     case 'patchViews': return call(args[1],'views:patch',args[0]);
     case 'ptyList': return call(args[0] ?? selected,'pty:list');
-    case 'ptyAttach': return call(args[2] ?? selected,'pty:attach',args[0],{readOnly:args[1]});
+    case 'ptyAttach': return call(args[2] ?? selected,'pty:attach',args[0],{readOnly:args[1],runId:args[3]});
     case 'ptyResize': if (args[3]) resizes.push(['claimed',...args]); return;
     case 'ptySpawn': case 'ptyWrite': errors.push(name); return;
     case 'deviceView': selected = args[0]?.key || ''; return selected ? {...remote,up:remoteUp} : null;
@@ -143,6 +150,24 @@ async function test() {
   assert.equal(await run("document.querySelectorAll('.open-agent:disabled').length"),3);
   assert.equal(await run("document.getElementById('needs-count').textContent"),'!');
   await capture('offline');
+  await run("AgentCenter.close();document.getElementById('btn-settings').click();showSettingsSection('devices')");
+  await until("document.querySelectorAll('#access-list select').length===2");
+  await run("document.getElementById('device-access').scrollIntoView({block:'center'})");
+  await capture('device-access');
+  await run("window.confirm=()=>true;const select=document.querySelectorAll('#access-list select')[1]; select.value='observe'; select.dispatchEvent(new Event('change'))");
+  await until("!document.querySelector('#access-list').inert && document.querySelectorAll('#access-list select')[1].value==='observe'");
+  assert.equal(permissions.role('test-android'),'observe','rules are always local');
+  await run("document.getElementById('btn-settings-close').click()");
+  remoteUp = true;
+  remote.readOnly = true;
+  peer.viewers.get('desktop').readOnly = true;
+  await run("switchDevice(null).then(()=>switchDevice({key:'studio'}))");
+  await until("document.body.classList.contains('device-observer') && document.querySelector('#layout-status').textContent.includes('Terminals only')");
+  await run("AgentCenter.open();AgentCenter.refresh()");
+  await until("AgentCenter.data.rows.some(r=>r.device.key==='studio' && r.readOnly)");
+  await run("AgentCenter.reveal(AgentCenter.data.rows.find(r=>r.device.key==='studio' && r.id==='assets'))");
+  await until("state.terms.get('assets')?.readOnly && state.deviceKey==='studio'");
+  await capture('observer');
   assert.equal(writes.length,1); assert.equal(writes[0][0],'studio');
   assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   await run('Promise.all([...layoutSyncs.values()].map(sync=>sync.flush()))');

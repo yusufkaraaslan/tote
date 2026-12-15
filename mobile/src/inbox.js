@@ -24,7 +24,7 @@ export function createInbox(open) {
     const name = document.createElement('strong'), state = document.createElement('span'), sub = document.createElement('small');
     name.textContent = row.title || 'Terminal';
     state.textContent = Inbox.describe(row);
-    sub.textContent = [row.workspace,row.device.name,Inbox.age(row.when)].filter(Boolean).join(' · ');
+    sub.textContent = [row.workspace,row.device.name,row.readOnly ? 'Read-only' : '',Inbox.age(row.when)].filter(Boolean).join(' · ');
     button.disabled = !row.device.online;
     button.append(name,state,sub);
     button.onclick = () => open(row.device.device,Inbox.destination(row));

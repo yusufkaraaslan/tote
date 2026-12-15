@@ -66,3 +66,14 @@
   .spaces-heading { padding-top:8px; }
   .ws-actions { padding:5px 0; margin-top:4px; }
 }
+
+#device-access { margin:8px 0 22px; padding:16px; background:#111210; border:1px solid var(--line-strong); }
+.access-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#device-access h3 { margin:0; font:600 14px/22px system-ui,sans-serif; color:var(--fg); }
+#device-access p { color:#aeaFA6; font:12px/1.55 system-ui,sans-serif; }
+#device-access #access-status { color:var(--accent); }
+#access-list select { color:var(--fg); background:var(--bg); border:1px solid #64655c; padding:6px; max-width:55%; }
+#access-list .set-row { flex-wrap:wrap; gap:10px; }
+#access-list .grow { min-width:min(150px,100%); }
+.device-observer :is(.ws-actions,.sidebar-create,#btn-add-group,#btn-add-ws,#welcome > div) { display:none !important; }
+.device-observer #welcome::after { content:'No terminals in this workspace'; color:#aaa; }

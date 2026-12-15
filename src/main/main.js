@@ -105,7 +105,7 @@ function deviceOf(wc) {
   const w = viewing.get(wc.id);
   return (w && w.current && w.devices.get(w.current)) || null;
 }
-const deviceInfo = (d) => d && { key: d.key, name: d.name, address: d.address, port: d.port, up: d.up, versionNotice: d.client?.remote?.versionNotice || '' };
+const deviceInfo = (d) => d && { key: d.key, name: d.name, address: d.address, port: d.port, up: d.up, readOnly:!!d.readOnly, versionNotice: d.client?.remote?.versionNotice || '' };
 
 let selfNameCache = null;
 async function selfName() {
@@ -621,6 +621,9 @@ ipcMain.handle('workspace:revealPath', async (e, rel) => {
 // --- IPC: devices ------------------------------------------------------------------------
 
 // Your other machines with Tote, probed live, plus whether this one is shared.
+ipcMain.handle('devices:access', e => localCall(e,'local:access'));
+ipcMain.handle('devices:setAccess', (e,request) => localCall(e,'local:setAccess',request));
+
 ipcMain.handle('devices:list', async () => {
   const share = await host.admin('local:status').then(r => r.share, e => ({ on: false, error: e.message }));
   try {
@@ -712,6 +715,7 @@ function connectDevice(wc, d) {
   return d.client.connect().then((hello) => {
     d.up = true;
     d.lastVersion = hello.tote;
+    d.readOnly = !!hello.readOnly;
     d.connectedAt = Date.now();
     if (!d.named && hello.device) d.name = hello.device;
     return hello;

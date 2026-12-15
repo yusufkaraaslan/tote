@@ -35,6 +35,7 @@ class Runtime {
     await this.local.start({ bind: ep.address, port: ep.port });
     try {
       this.cfg = new ConfigStore({ getPath: () => ep.dataDir });
+      this.access = new (require('./access').DeviceAccess)(this.cfg,()=>this.sharing);
       this.workspace = new WorkspaceManager(this.cfg);
       this.swept = this.workspace.sweepTemp(this.cfg.getSettings().scratchDays ?? 7);
       this.ptys = new PtyManager();
@@ -94,6 +95,8 @@ class Runtime {
         setTimeout(() => this.stop().then(() => this.onStopped?.()), 50);
         return { stopping: true };
       },
+      'local:access': () => this.access.list(),
+      'local:setAccess': (_ctx, request) => this.access.change(request),
       'local:settings': async (_ctx, settings) => {
         this.cfg.saveSettings({ ...settings, keepAwake: this.cfg.getSettings().keepAwake === true });
         await this.applySettings(); return true;
@@ -160,7 +163,7 @@ class Runtime {
         try {
           const bind = await TS.ip4();
           const server = new DeviceServer({ host: this.host, device: os.hostname(), tote: version,
-            authorize: tailnetAuthorizer(), advertise: true });
+            authorize: tailnetAuthorizer(), access:this.access, advertise: true });
           await server.start({ bind, port }); this.sharing = server;
         } catch (e) {
           if (this.shareError !== e.message) this.host.diagnostics.add('sharing', e);

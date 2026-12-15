@@ -62,8 +62,8 @@ class Host {
 
   // A viewer starts on the space the registry last had active, which is where
   // a freshly opened window has always opened.
-  addViewer({ id, send }) {
-    const v = { id, send, wsId: this.workspace.activeId() };
+  addViewer({ id, send, readOnly = false }) {
+    const v = { id, send, readOnly, wsId: this.workspace.activeId() };
     this.viewers.set(id, v);
     this.syncWatches();
     return v;
@@ -97,7 +97,9 @@ class Host {
   async call(name, viewerId, args) {
     const fn = Object.hasOwn(this.methods, name) ? this.methods[name] : null;
     if (typeof fn !== 'function') throw new Error('Not a host method: ' + name);
-    try { return await fn(this.ctx(viewerId), ...(args || [])); }
+    const ctx = this.ctx(viewerId);
+    if (ctx.viewer.readOnly) return require('./access').observe(this,ctx,name,args || []);
+    try { return await fn(ctx, ...(args || [])); }
     catch (error) {
       if (name.startsWith('pty:')) this.diagnostics.add('terminal', error);
       throw error;
@@ -106,7 +108,8 @@ class Host {
 
   emit(event, payload, filter = () => true) {
     for (const v of this.viewers.values()) {
-      if (filter(v)) { try { v.send(event, payload); } catch {} }
+      if (v.readOnly && !['views:changed','workspaces:changed'].includes(event)) continue;
+      if (filter(v)) { try { v.send(event, v.readOnly ? null : payload); } catch {} }
     }
   }
 
@@ -115,7 +118,7 @@ class Host {
   // Watch exactly the spaces somebody is looking at. A change pings only the
   // viewers in that space; the ping still carries no path.
   syncWatches() {
-    const ids = [...this.viewers.values()].map((v) => v.wsId);
+    const ids = [...this.viewers.values()].filter(v => !v.readOnly).map((v) => v.wsId);
     this.workspace.watchSpaces(ids, (wsId) =>
       this.emit('workspace:changed', wsId, (v) => v.wsId === wsId));
   }

@@ -35,7 +35,7 @@ let selection = load('tote.selection', {}), drafts = new Map();
 const sending = new Set(); // The host receives only explicitly submitted messages.
 const closing = new Set();
 const accessPending = new Set();
-let sizeController = null, observationConfirmed = false;
+let sizeController = null, observationConfirmed = false, restricted = false;
 const closedTerminals = new Set(load('tote.closedTerminals', []));
 let spaceEpoch = 0;
 let connectionEpoch = 0, paneEpoch = 0, refreshEpoch = 0, reconnectTimer, retry = 0, paused = false, busy = false, attached = null;
@@ -125,9 +125,9 @@ function fitDraft() {
   if (follow && !pendingReading) revealOutput();
 }
 function observerKey() { return 'tote.observe.' + inputKey(); }
-function inputBlocked() { return sessionStorage.getItem(observerKey()) === 'observe' || accessPending.has(inputKey()); }
+function inputBlocked() { return restricted || sessionStorage.getItem(observerKey()) === 'observe' || accessPending.has(inputKey()); }
 function renderAccess() {
-  const observing = sessionStorage.getItem(observerKey()) === 'observe';
+  const observing = restricted || sessionStorage.getItem(observerKey()) === 'observe';
   const supported = pane?.session?.accessControl === true;
   const label = $('terminal-access');
   label.hidden = !supported && !observing;
@@ -135,15 +135,15 @@ function renderAccess() {
     : sizeController === 'another-viewer' ? 'size elsewhere' : 'size unclaimed';
   const access = observing ? (observationConfirmed ? 'Read-only' : 'Input paused') : 'Shared input';
   label.textContent = observing && !supported ? 'Input paused · older host' : access + ' · ' + where;
-  $('observe').hidden = !supported || (observing && observationConfirmed);
-  $('take-control').hidden = !observing && (!supported || sizeController === 'this-viewer');
+  $('observe').hidden = restricted || !supported || (observing && observationConfirmed);
+  $('take-control').hidden = restricted || !observing && (!supported || sizeController === 'this-viewer');
   $('take-control').textContent = !supported && observing ? 'Enable input on this viewer' : 'Take control';
   $('observe').disabled = $('take-control').disabled = !ready || busy || attached !== pane?.ref || accessPending.has(inputKey());
 }
 function controls() {
   renderAccess();
   const request = pane?.kind === 'term' && pane.session;
-  $('request-action').hidden = !request?.confirmedInput || !!(request.kind && request.kind !== 'agent');
+  $('request-action').hidden = restricted || !request?.confirmedInput || !!(request.kind && request.kind !== 'agent');
   $('request-action').disabled = !ready || busy || inputBlocked() || requestPending;
   $('request-action').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
   $('request-status').hidden = $('request-action').hidden;
@@ -152,12 +152,12 @@ function controls() {
   $('send').disabled = !writable || sending.has(inputKey()) || !$('draft').value.trim();
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
   renderNavigation();
-  $('new-terminal').disabled = busy || !ready; $('fit').disabled = !writable;
+  $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
-    $(id).hidden = pane?.kind !== 'term';
+    $(id).hidden = restricted || pane?.kind !== 'term';
     $(id).disabled = busy || !ready || (pane?.session && inputBlocked()) || closing.has(inputKey()) || sending.has(inputKey());
   }
-  $('mic').disabled = pane?.kind !== 'term'; $('draft').disabled = pane?.kind !== 'term';
+  $('mic').disabled = restricted || pane?.kind !== 'term'; $('draft').disabled = restricted || pane?.kind !== 'term';
   fitDraft();
 }
 function options(id, values, selected) {
@@ -209,12 +209,18 @@ function stopConnection() {
 }
 function openDevice(device, intent = null) {
   inboxIntent = intent;
+  setRestricted(false);
   $('version-notice').hidden = true;
   stopSearch(); rememberDraft(); stopConnection(); selectedDevice = device; wsId = null; group = null; pane = null; retry = 0;
   terminalSession = null; $('draft').value = ''; $('terminal-scroll').hidden = true; $('file-view').hidden = true; $('composer').hidden = true; $('keys').hidden = true;
   spaces = []; groups = []; renderNavigation(); showEmpty('Connecting to ' + device.name + '…');
   $('home').hidden = true; $('workspace').hidden = false; $('device-label').textContent = device.name;
   connect();
+}
+function setRestricted(value) {
+  restricted = value;
+  $('workspace').classList.toggle('restricted',restricted);
+  for (const id of ['files','fit','open-web','new-terminal']) $(id).hidden = restricted;
 }
 async function connect() {
   if (!selectedDevice || paused) return;
@@ -238,6 +244,7 @@ async function connect() {
   try {
     const hello = await c.connect(device.address, device.port);
     if (epoch !== connectionEpoch) return;
+    setRestricted(hello.readOnly === true);
     $('version-notice').textContent = Updates.peer(hello, version).message;
     $('version-notice').hidden = !$('version-notice').textContent;
     hostVersions.set(device.id, Diagnostics.report({host:{version:hello.tote}}).host.version);
@@ -246,7 +253,7 @@ async function connect() {
     webProviders = Array.isArray(catalog) ? catalog : [];
     ready = true; connectedAt = Date.now(); await refresh(true);
     if (epoch !== connectionEpoch) return;
-    if (restoreFiles && wsId === restoreFiles) {
+    if (!restricted && restoreFiles && wsId === restoreFiles) {
       await showPane({id:'_files',kind:'files',title:'Files'});
       if (epoch !== connectionEpoch) return;
     }
@@ -326,6 +333,7 @@ function renderNavigation() {
   chrome.render({title:pane?.title, group:group?.name, workspace:spaces.find(w => w.id === wsId)?.name || 'Connecting…',
     computer:selectedDevice?.name, kind:pane?.kind, observing:inputBlocked(), ready:ready && !busy,
     access:$('terminal-access').hidden ? '' : $('terminal-access').textContent});
+  if (restricted) $('quick-files').hidden = true;
   $('pane-label').textContent = pane?.title || 'No terminal selected';
   $('group-label').textContent = group?.name || '';
   Object.assign($('workspace').dataset,{space:wsId || '',group:group?.id || '',pane:pane?.id || '',ready:String(ready && !busy)});
@@ -356,7 +364,7 @@ async function showPane(next) {
   if (old && c?.ready) await c.call('pty:detach', [{ id: old }]);
   if (token !== paneEpoch || c !== client) return;
   $('file-view').hidden = true; $('empty').hidden = true; $('terminal-scroll').hidden = true; $('composer').hidden = pane?.kind !== 'term'; $('keys').hidden = true; $('toggle-keys').setAttribute('aria-expanded','false');
-  if (!pane || pane.unavailable) { showEmpty(pane ? 'This terminal is no longer available. Start a new terminal from ⋮.' : 'No panes in this group. Open Files or start a terminal from ⋮.'); return; }
+  if (!pane || pane.unavailable) { showEmpty(restricted ? 'Terminals only · No sessions in this workspace.' : pane ? 'This terminal is no longer available. Start a new terminal from ⋮.' : 'No panes in this group. Open Files or start a terminal from ⋮.'); return; }
   if (pane.kind === 'files' || pane.kind === 'doc') {
     return fileBrowser.open({client:c, key:selectionKey(), wsId, label:spaces.find(w => w.id === wsId)?.name || 'Workspace'},
       pane.kind === 'doc' ? pane.path : null);

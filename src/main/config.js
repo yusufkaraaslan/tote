@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
-const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json'];
+const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -38,6 +38,7 @@ function validData(name, data) {
   if (!record(data)) return false;
   if (name === 'apps.json' || name === 'workspaces.json') return Array.isArray(data.list);
   if (name === 'update-schedule.json') return [6, 24].includes(data.intervalHours) && Number.isSafeInteger(data.lastCheckedAt) && data.lastCheckedAt >= 0;
+  if (name === 'device-access.json') return require('../host/access').valid(data);
   if (name === 'views.json') return Object.values(data).every(record);
   return true;
 }
@@ -98,6 +99,13 @@ class ConfigStore {
       throw new Error(`Cannot load ${file}: configuration is ${current.missing ? 'missing' : 'invalid'} and no valid backup is available. Restore this file before reopening Tote.`);
     }
     const preserved = current.invalid ? this.preserve(file) : null;
+    // Recovery must never restore a previously revoked permission. Preserve
+    // the rules but suspend all remote access until reviewed locally.
+    if (name === 'device-access.json') {
+      backup.data.suspended = true;
+      backup.data.revision = randomUUID();
+      backup.text = JSON.stringify(backup.data,null,2);
+    }
     replaceJson(file, backup.text, this.io);
     this.onRecovery({ file, backup: file + '.bak', preserved });
     return backup.data;
@@ -148,6 +156,9 @@ class ConfigStore {
 
   getApps() { return this.read('apps.json'); }
   saveApps(data) { this.write('apps.json', data); }
+
+  getAccess() { return this.read('device-access.json'); }
+  saveAccess(data) { this.write('device-access.json',data); }
 
   getSettings() { return this.read('settings.json'); }
   saveSettings(data) { this.write('settings.json', data); }

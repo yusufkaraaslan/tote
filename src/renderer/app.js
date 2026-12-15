@@ -99,11 +99,12 @@ function renderWorkspaceSwitcher() {
       dot.title = info ? info.message : 'not connected';
       tab.appendChild(dot);
     }
-    tab.title = (w.temp ? 'temp space — discarding deletes its files\n' : '')
+    tab.title = state.device?.readOnly ? w.name : (w.temp ? 'temp space — discarding deletes its files\n' : '')
       + (isRemote(w) ? w.host + ':' + w.path + '\n' + (remoteInfo(w.id) || {}).message : w.path);
     tab.onclick = () => switchWorkspace(w.id);
     tab.oncontextmenu = (e) => {
       e.preventDefault();
+      if (state.device?.readOnly) return;
       hideContextMenu();
       const menu = $('#context-menu');
       menu.innerHTML = '';
@@ -132,7 +133,7 @@ function renderWorkspaceSwitcher() {
       menu.style.top = e.clientY + 'px';
       menu.classList.remove('hidden');
     };
-    tab.draggable = true;
+    tab.draggable = !state.device?.readOnly;
     tab.ondragstart = (e) => {
       state.wsDrag = w.id;
       e.dataTransfer.effectAllowed = 'move';
@@ -681,6 +682,7 @@ function layoutSync(key = state.deviceKey) {
   return layoutSyncs.get(key);
 }
 function saveViews() {
+  if (state.device?.readOnly) return;
   // Capture edits and their device NOW, never from the state selected when a
   // timer fires. Each device's controller serializes its own saves and reads.
   layoutSync().edit(state.views);
@@ -697,7 +699,10 @@ function renderLayoutStatus() {
     const b = document.createElement('button'); b.textContent = label;
     b.disabled = status.busy; b.onclick = action; bar.appendChild(b);
   };
-  if (status.supported === false) {
+  if (state.device?.readOnly) {
+    bar.classList.remove('hidden');
+    message.textContent = 'Terminals only · Read-only access on ' + state.device.name + '.';
+  } else if (status.supported === false) {
     message.textContent = 'Update Tote on this device to save layouts safely. Layout changes here are temporary.';
   } else if (status.conflicts.length) {
     const id = status.conflicts.includes(state.workspaces.active) ? state.workspaces.active : status.conflicts[0];
@@ -991,6 +996,7 @@ document.addEventListener('click', () => $('#tab-add-menu').classList.add('hidde
 
 /* ---------------- workspace tree ---------------- */
 async function refreshTree() {
+  if (state.device?.readOnly) { state.treeData = []; state.treeWs = null; renderTree(); return; }
   const ws = state.workspaces.active;
   try {
     state.treeData = await tote.tree();
@@ -1901,6 +1907,9 @@ function renderDeviceChip() {
     ? 'This window shows ' + d.name + "'s Tote — click to switch"
     : "This window shows this machine's Tote — click for your other devices";
   document.body.classList.toggle('on-device', !!d);
+  document.body.classList.toggle('device-observer',!!d?.readOnly);
+  for (const id of ['btn-new-term','btn-add-tab','btn-add-group','btn-add-ws','btn-files','btn-add-remote','btn-add-temp'])
+    $('#' + id).disabled = !!d?.readOnly;
   document.body.classList.toggle('device-down', !!state.deviceDown);
 }
 
@@ -2073,7 +2082,7 @@ tote.onDeviceBack((m) => {
   S.deviceDown = false;
   S.deviceDownReason = '';
   if (S === state) {
-    if (state.device) Object.assign(state.device, { up: true, versionNotice: m.versionNotice || '' });
+    if (state.device) Object.assign(state.device, { up: true, readOnly:!!m.readOnly, versionNotice: m.versionNotice || '' });
     renderOfflineBanner();
     reattachSlice();
     toast(m.name + ' is back.', 'success');
@@ -2571,7 +2580,7 @@ function bindTerm(ctx) {
 }
 
 async function attachTerm(t) {
-  const meta = await tote.ptyAttach(t.sid, t.readOnly, t.deviceKey);
+  const meta = await tote.ptyAttach(t.sid, t.readOnly, t.deviceKey, t.runId);
   t.runId = meta.runId;
   t.accessControl = !!meta.accessControl;
   t.observationConfirmed = !!meta.readOnly;
@@ -2592,6 +2601,8 @@ async function attachTerm(t) {
 function adoptSession(meta) {
   const ctx = createTermPane(meta.title || 'terminal', { sid: meta.id, wsId: meta.wsId, place: false });
   ctx.entry.alive = !!meta.alive;
+  ctx.entry.runId = meta.runId;
+  if (meta.restricted) ctx.entry.readOnly = true;
   ctx.entry.sizeSync = !!meta.sizeSync;
   ctx.entry.accessControl = !!meta.accessControl; renderTermAccess(ctx.entry);
   if (meta.cols && meta.rows) ctx.entry.stream.write({ data: '', ...meta });
@@ -3168,6 +3179,7 @@ function renderGroupBar() {
     chip.onclick = () => switchGroup(g.id);
     chip.oncontextmenu = (e) => {
       e.preventDefault();
+      if (state.device?.readOnly) return;
       e.stopPropagation();
       hideContextMenu();
       const menu = $('#context-menu');
@@ -3259,7 +3271,9 @@ function paneMenu(e, leafId) {
     button.onclick = () => { hideContextMenu(); return setTermAccess(t, mode); };
     menu.appendChild(button);
   };
-  if (t?.readOnly && !t.accessControl) {
+  if (state.device?.readOnly) {
+    menu.appendChild(menuNote('Read-only device · Terminals only'));
+  } else if (t?.readOnly && !t.accessControl) {
     accessAction('Enable input on this viewer', 'control');
   } else if (t?.accessControl) {
     if (t.controller !== 'this-viewer' || t.readOnly) accessAction('Take control', 'control');
@@ -3267,12 +3281,14 @@ function paneMenu(e, leafId) {
   }
   const zoomed = tiles().zoom === leafId;
   menu.appendChild(ctxItem(zoomed ? 'unzoom pane' : 'zoom pane', () => { focusPane(leafId); toggleZoom(); }));
-  menu.appendChild(Object.assign(document.createElement('div'), { className: 'ctx-sep' }));
-  for (const g of groups()) {
-    if (g.id === V.activeGroup) continue;
-    menu.appendChild(ctxItem('move to group ' + g.name, () => moveToGroup(leafId, g.id)));
+  if (!state.device?.readOnly) {
+    menu.appendChild(Object.assign(document.createElement('div'), { className: 'ctx-sep' }));
+    for (const g of groups()) {
+      if (g.id === V.activeGroup) continue;
+      menu.appendChild(ctxItem('move to group ' + g.name, () => moveToGroup(leafId, g.id)));
+    }
+    menu.appendChild(ctxItem('move to new group', () => moveToGroup(leafId, newGroup().id)));
   }
-  menu.appendChild(ctxItem('move to new group', () => moveToGroup(leafId, newGroup().id)));
   menu.appendChild(ctxItem('close pane', () => closePane(leafId), true));
   menu.classList.remove('hidden');
   const anchor = e.currentTarget === t?.accessButton ? t.accessButton.getBoundingClientRect() : null;
@@ -3555,7 +3571,7 @@ function showSettingsSection(sec) {
   state.settingsSec = sec;
   for (const n of document.querySelectorAll('#set-nav .ni')) n.classList.toggle('active', n.dataset.sec === sec);
   for (const x of document.querySelectorAll('#set-content .sec')) x.classList.toggle('active', x.dataset.sec === sec);
-  if (sec === 'devices') renderDevicesSection();
+  if (sec === 'devices') { renderDevicesSection(); window.DevicePermissions?.refresh(); }
   if (sec === 'diagnostics') refreshDiagnostics();
   if (sec === 'about') {
     $('#set-version-notice').textContent = state.device?.versionNotice || '';
@@ -3911,11 +3927,30 @@ $('#set-bridge').onchange = async (e) => {
 };
 
 $('#set-share').onchange = async (e) => {
-  state.settings.shareDevice = e.target.checked;
-  await tote.saveSettings(state.settings);
-  toast(e.target.checked
-    ? 'Sharing this machine with your devices. Open the device menu (top left) to check it is listening.'
-    : 'This machine is no longer shared.', 'success');
+  const value = e.target.checked;
+  e.target.disabled = true;
+  try {
+    if (value) {
+      let policy;
+      try { policy = await tote.deviceAccess?.(); } catch {}
+      if (policy?.suspended) throw Error('Check your recovered permissions and choose a default first.');
+      const defaults = {blocked:'Blocked',observe:'Terminals only',full:'Full control'};
+      if (!confirm('Share this computer with your own Tailscale devices?\n\n' +
+          (policy ? 'Default access · ' + defaults[policy.defaultRole] + '. Individual rules below override the default.'
+            : 'This older host gives all your devices full control.') +
+          '\n\nFull control includes running commands and changing files. Review the access list before continuing.')) {
+        e.target.checked = false;
+        return;
+      }
+    }
+    const settings = {...await tote.getSettings(),shareDevice:value};
+    await tote.saveSettings(settings);
+    state.settings = settings;
+    toast(value ? 'Sharing enabled. Check the device list for connection status.' : 'This computer is no longer shared.', 'success');
+    window.DevicePermissions?.refresh();
+    renderDevicesSection();
+  } catch (error) { e.target.checked = !value; toast(error.message,'error'); }
+  finally { e.target.disabled = false; }
 };
 
 $('#set-awake').onchange = async (e) => {

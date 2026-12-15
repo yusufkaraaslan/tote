@@ -102,6 +102,8 @@ contextBridge.exposeInMainWorld('tote', {
   newWindow: () => ipcRenderer.invoke('app:newWindow'),
 
   // devices: other machines' Tote, over the tailnet
+  deviceAccess: () => ipcRenderer.invoke('devices:access'),
+  setDeviceAccess: request => ipcRenderer.invoke('devices:setAccess',request),
   devicesList: () => ipcRenderer.invoke('devices:list'),
   deviceCurrent: () => ipcRenderer.invoke('devices:current'),
   deviceView: (target) => ipcRenderer.invoke('devices:view', target),
@@ -125,9 +127,9 @@ contextBridge.exposeInMainWorld('tote', {
   ptySpawn: (sid, profileId, cols, rows) =>
     ipcRenderer.invoke('pty:spawn', { sid, profileId, cols, rows }),
   ptyList: (key) => key === undefined ? ipcRenderer.invoke('pty:list') : ipcRenderer.invoke('pty:list', key),
-  ptyAttach: (id, readOnly = false, key) => key === undefined
-    ? ipcRenderer.invoke('pty:attach', id, { readOnly })
-    : ipcRenderer.invoke('pty:attach', id, { readOnly }, key),
+  ptyAttach: (id, readOnly = false, key, runId) => key === undefined
+    ? ipcRenderer.invoke('pty:attach', id, { readOnly, runId })
+    : ipcRenderer.invoke('pty:attach', id, { readOnly, runId }, key),
   ptyAccess: (id, mode, key) => ipcRenderer.invoke('pty:access', { id, mode }, key),
   ptyDetach: (id) => ipcRenderer.send('pty:detach', { id }),
   ackDeviceOutput: (key, id) => ipcRenderer.send('devices:outputAck', key, id),

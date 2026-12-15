@@ -54,7 +54,7 @@ const VIEWER = new Set([
   'document:copy', 'files:save', 'workspace:openPath', 'workspace:revealPath',
   'app:openExternal', 'app:newWindow', 'app:version',
   // Which machine this WINDOW looks at is the viewer's business by definition.
-  'devices:list', 'devices:current', 'devices:view', 'devices:open',
+  'devices:access', 'devices:setAccess', 'devices:list', 'devices:current', 'devices:view', 'devices:open',
   'devices:outputAck',
 ]);
 

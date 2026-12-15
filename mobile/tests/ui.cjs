@@ -363,6 +363,12 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#request-status').textContent.includes('Marked for review')");
   await run("window.confirm=window.priorConfirm;void 0");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2,'acknowledgement and marking send no input');
+  await run("testState.readOnly=true;document.querySelector('#open-inbox').click()");
+  await until("document.querySelector('#inbox-attention button:enabled') && !document.querySelector('#home').hidden");
+  await run("document.querySelector('#inbox-attention button').click()");
+  await until("document.querySelector('#workspace').dataset.ready==='true' && !document.querySelector('#workspace').hidden");
+  assert(await run("['take-control','quick-files','open-web','new-terminal','request-action','fit'].every(id=>document.getElementById(id).hidden) && !document.getElementById('composer').offsetHeight"),'restricted devices have a terminal-only view');
+  assert(await run("document.querySelector('#device-label').textContent.includes('Read-only')"));
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");

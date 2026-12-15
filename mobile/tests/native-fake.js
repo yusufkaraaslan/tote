@@ -30,7 +30,7 @@ export function socketFactory(url){
       if(m.role!=='probe')state.activeSocket=socket;
       if(m.role==='probe' && server && state.offline){queueMicrotask(()=>socket.onerror({message:'offline'}));return;}
       const inbox=m.role==='probe' && m.inbox===1 && server ? {version:1,spaces:[{id:'work',name:'Work'}],sessions:[sessions[0]]}:null;
-      emit({t:'hello',v:1,role:'host',tote:version,device:server?'Test server':'Test host',inbox});return;
+      emit({t:'hello',v:1,role:'host',tote:version,device:server?'Test server':'Test host',inbox,readOnly:!!state.readOnly});return;
     }
     let r=null;
     switch(m.m){
@@ -46,7 +46,7 @@ export function socketFactory(url){
       }
       case 'views:get':r=views;break;
       case 'pty:list':r=sessions;break;
-      case 'pty:attach':r=sessions.find(s=>s.id===m.a[0]);emit({t:'ev',e:'pty:data',p:{id:r.id,replay:true,cols:r.cols,rows:r.rows,controlsSize:false,data:'Restored '+r.title+'\r\n'+Array.from({length:r.rows-3},(_,i)=>'line '+i+'\r\n').join('')+'$ \x1b[6n\x1b[c'}});break;
+      case 'pty:attach':r={...sessions.find(s=>s.id===m.a[0]),readOnly:!!state.readOnly || !!m.a[1]?.readOnly};emit({t:'ev',e:'pty:data',p:{id:r.id,replay:true,cols:r.cols,rows:r.rows,controlsSize:false,data:'Restored '+r.title+'\r\n'+Array.from({length:r.rows-3},(_,i)=>'line '+i+'\r\n').join('')+'$ \x1b[6n\x1b[c'}});break;
       case 'pty:access':r={readOnly:m.a[0].mode==='observe',controller:m.a[0].mode==='observe'?'another-viewer':'this-viewer'};break;
       case 'pty:resize': {
         const {id,cols,rows}=m.a[0];

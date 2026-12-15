@@ -51,7 +51,7 @@ class DeviceClient {
       });
       ws.on('unexpected-response', (req, res) => {
         clearTimeout(timer);
-        reject(new Error(res.statusCode === 403 ? 'refused by that device (not one of your devices)' : 'HTTP ' + res.statusCode + ' from ' + this.url));
+        reject(new Error(res.statusCode === 403 ? 'refused by that device (check ownership and device access)' : 'HTTP ' + res.statusCode + ' from ' + this.url));
         req.destroy(); ws.terminate();
       });
       ws.on('message', raw => {
@@ -63,7 +63,7 @@ class DeviceClient {
           const bad = msg.error || P.checkHello(msg);
           if (bad) return transport.stop(4002, bad);
           greeted = true;
-          this.remote = { device: msg.device, tote: msg.tote, flow: msg.flow === 1, versionNotice: Updates.peer(msg, version, P.VERSION).message };
+          this.remote = { device: msg.device, readOnly:msg.readOnly === true, tote: msg.tote, flow: msg.flow === 1, versionNotice: Updates.peer(msg, version, P.VERSION).message };
           return resolve(this.remote);
         }
         if (msg.t === 'ret') {

@@ -204,3 +204,5 @@ button.icon, #nav-toggle { display:grid; place-items:center; width:48px; height:
 .inbox-session[data-priority="review"]:enabled span { color:#adc89a }
 .inbox-session:disabled { opacity:.80 }
 #request-status { margin:0 0 8px }
+
+#workspace.restricted :is(#composer,#keys,#quick-files,#close-terminal) { display:none !important }

@@ -13,6 +13,7 @@ const fs = require('fs');
 
 /* ----- pure ----- */
 
+const stableId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const stripDot = (s) => String(s || '').replace(/\.$/, '');
 const shortName = (dns, fallback) => (stripDot(dns).split('.')[0] || fallback || '');
 
@@ -24,13 +25,14 @@ function parseStatus(json) {
   if (!d || !d.Self) throw new Error('tailscale status has no Self — is Tailscale running and logged in?');
   const owner = d.Self.UserID;
   const node = (n) => ({
+    ...(stableId(n.ID) ? {id:n.ID} : {}),
     name: shortName(n.DNSName, n.HostName),
     host: n.HostName || '',
     dns: stripDot(n.DNSName),
     os: n.OS || '',
     ip4: (n.TailscaleIPs || []).find((ip) => ip.includes('.')) || null,
     online: !!n.Online,
-    ours: n.UserID === owner && !n.ShareeNode,
+    ours: owner != null && n.UserID === owner && !n.ShareeNode && !n.Sharer,
   });
   return {
     backend: d.BackendState || '',
@@ -50,11 +52,12 @@ function authorize(owner, whois) {
   const w = typeof whois === 'string' ? JSON.parse(whois) : whois;
   if (owner == null) return { ok: false, reason: 'no owner for this node' };
   if (!w || !w.Node || !w.UserProfile) return { ok: false, reason: 'tailscale does not know this address' };
-  if (w.Node.Sharer) return { ok: false, reason: 'a node shared into this tailnet, not one of yours' };
+  if (w.Node.Sharer || w.Node.ShareeNode) return { ok: false, reason: 'a node shared into this tailnet, not one of yours' };
   if (w.UserProfile.ID !== owner || w.Node.User !== owner) {
     return { ok: false, reason: 'owned by ' + (w.UserProfile.LoginName || 'someone else') };
   }
-  return { ok: true, name: w.Node.ComputedName || shortName(w.Node.Name) };
+  return { ok: true, name: w.Node.ComputedName || shortName(w.Node.Name),
+    ...(stableId(w.Node.StableID) ? {id:w.Node.StableID} : {}) };
 }
 
 // A socket's remote address, as whois wants it: IPv4-mapped IPv6 unwrapped.
@@ -107,4 +110,4 @@ async function ip4() {
   return s.self.ip4;
 }
 
-module.exports = { parseStatus, authorize, peerIp, run, status, whois, ip4 };
+module.exports = { stableId, parseStatus, authorize, peerIp, run, status, whois, ip4 };

@@ -16,12 +16,14 @@ const { Transport, LIMITS } = require('./transport');
 class DeviceServer {
   // authorize(ip) -> { ok, name, reason }. Injected so the tests can run the
   // whole thing over loopback; the real one asks `tailscale whois`.
-  constructor({ host, device, tote, authorize, advertise = false, limits = {}, allowedMethod = P.allowedRemote }) {
+  constructor({ host, device, tote, authorize, access, advertise = false, limits = {}, allowedMethod = P.allowedRemote }) {
     this.host = host;
     this.allowedMethod = allowedMethod;
     this.device = device;
     this.tote = tote;
     this.authorize = authorize;
+    this.access = access;
+    this.peers = new Map();
     this.advertise = advertise;
     this.stopAdvertising = null;
     this.wss = null;
@@ -48,6 +50,7 @@ class DeviceServer {
                 console.warn('[tote] refused device connection from ' + ip + ': ' + (a && a.reason));
                 return done(false, 403, (a && a.reason) || 'refused');
               }
+              if (this.access?.role(a.id) === 'blocked') return done(false,403,'Access blocked by this device');
               info.req.toteAuth = a;
               done(true);
             })
@@ -59,7 +62,14 @@ class DeviceServer {
         this.address = bind + ':' + wss.address().port;   // port 0 means "pick one" (tests)
         wss.off('error', reject);
         wss.on('error', (e) => console.error('[tote] device server:', e.message));
-        if (this.advertise) this.stopAdvertising = require('./discovery').advertise({ address: bind, port: wss.address().port, name: this.device, version: this.tote });
+        if (this.advertise) this.stopAdvertising = require('./discovery').advertise({ address: bind, port: wss.address().port, name: this.device, version: this.tote,
+          ...(this.access ? {status:async () => {
+            // Re-check active access during discovery too, covering permission
+            // file recovery or a device that changes ownership.
+            const status = await this.access.discovery();
+            this.recheck(new Set(status.peers.filter(p => p.ours).map(p => p.id)));
+            return status;
+          }} : {}) });
         resolve(this.address);
       });
       wss.once('error', reject);
@@ -67,16 +77,31 @@ class DeviceServer {
     });
   }
 
+  activePeers() { return [...this.peers.values()].filter(p => p.connected); }
+  recheck(owned) {
+    if (!this.access) return;
+    for (const [transport,peer] of this.peers) {
+      let current;
+      try { current = this.access.role(peer.id); } catch {}
+      if (current !== peer.role || (owned && peer.id && !owned.has(peer.id))) transport.stop(4003,'Device access changed');
+    }
+  }
   accept(ws, auth) {
     let vid = null;
+    let role;
+    try { role = this.access ? this.access.role(auth.id) : 'full'; } catch {}
+    if (!role || role === 'blocked') return ws.close(4003,'Device access changed');
+    const peer = {id:auth.id,name:auth.name,role,connected:false};
+    const readOnly = role === 'observe';
     const calls = new Set();
     const transport = new Transport(ws, { limits: this.limits, onStop: (code, reason) => {
       if (code !== 1000) this.host.diagnostics?.add('connection', reason);
       clearTimeout(helloTimer);
       if (vid) this.host.removeViewer(vid);
-      vid = null; this.transports.delete(transport);
+      vid = null; this.transports.delete(transport); this.peers.delete(transport);
     } });
     this.transports.add(transport);
+    this.peers.set(transport,peer);
     const helloTimer = setTimeout(() => transport.stop(4000, 'Viewer hello timed out'), this.limits.helloMs);
     helloTimer.unref?.();
     const send = msg => transport.send(msg);
@@ -96,7 +121,7 @@ class DeviceServer {
         if (msg.role === 'probe') {
           const hello = P.hello('host', this.device, this.tote);
           if (msg.inbox === 1 && this.allowedMethod('ops:snapshot') && this.host.operations) {
-            try { hello.inbox = this.host.operations.preview(!!auth.readOnly); }
+            try { hello.inbox = this.host.operations.preview(readOnly); }
             catch { /* keep discovery working, mark the preview unavailable */ }
           }
           send(hello);
@@ -105,8 +130,9 @@ class DeviceServer {
         clearTimeout(helloTimer);
         transport.flow = msg.flow === 1;
         vid = this.instance + ':r' + (++this.seq) + ':' + (auth.name || 'device');
-        this.host.addViewer({ id: vid, send: (e, p) => send({ t: 'ev', e, p }) });
-        return send({ ...P.hello('host', this.device, this.tote), ...(transport.flow ? { flow: 1 } : {}) });
+        peer.connected = true;
+        this.host.addViewer({ id: vid, readOnly, send: (e, p) => send({ t: 'ev', e, p }) });
+        return send({ ...P.hello('host', this.device, this.tote), ...(readOnly ? {readOnly:true} : {}), ...(transport.flow ? { flow: 1 } : {}) });
       }
       if (msg.t === 'ack') { if (transport.flow) transport.ack(msg.seq); return; }
       if (msg.t !== 'call') return;
@@ -139,11 +165,12 @@ class DeviceServer {
 
 // The production authorizer: whois the caller, compare owners.
 function tailnetAuthorizer() {
-  let owner = null;
   return async (ip, req) => {
     if (req?.headers?.origin !== undefined) return { ok: false, reason: 'Native device connection required' };
-    if (owner == null) owner = (await TS.status()).owner;
-    return TS.authorize(owner, await TS.whois(ip));
+    const [status,identity] = await Promise.all([TS.status(),TS.whois(ip)]);
+    if (status.backend !== 'Running' || !status.self.ip4 || TS.peerIp(req?.socket?.localAddress) !== status.self.ip4)
+      return {ok:false,reason:'Tailscale identity changed'};
+    return TS.authorize(status.owner,identity);
   };
 }
 

@@ -3429,10 +3429,16 @@ function focusPaneContent(lf, { claim = true } = {}) {
     const en = state.tabs.get(lf.ref);
     if (en?.remote) { if (!en.remote.element.contains(document.activeElement)) en.remote.stage.focus(); return; }
     if (!en || !en.wv) return;
-    // Copying a startup URL elsewhere and returning to Tote must preserve
-    // the form's focus/caret rather than redirecting paste into the guest.
-    const controls = document.activeElement?.closest('.local-provider-controls');
-    if (controls && controls.parentElement === en.wv.parentElement) return;
+    // While sign-in is visible, a guest blur/focus round trip on window
+    // activation can land *after* a click in the URL field. Leave an existing
+    // form selection or deliberate guest click alone. On pane entry, direct
+    // paste to the viewer's private input until a successful navigation.
+    const controls = en.wv.parentElement?.querySelector('.local-provider-controls:not(.hidden)');
+    if (controls) {
+      if (!controls.contains(document.activeElement) && document.activeElement !== en.wv)
+        controls.querySelector('input')?.focus({preventScroll:true});
+      return;
+    }
     // When the host element already IS the active element, focus() is a DOM
     // no-op and the guest stays unfocused; blurring first makes it real.
     if (document.activeElement === en.wv) en.wv.blur();

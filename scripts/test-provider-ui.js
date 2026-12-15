@@ -182,6 +182,12 @@ server.listen(0, '127.0.0.1', async () => {
     a.webContents.send('win:focus');
     await pause(100);
     assert.equal(await run(a, "document.activeElement === document.querySelector('.local-provider-controls input')"), true, 'window activation must not steal focus from the startup URL field');
+    assert.equal(await run(a, `(() => {
+      const input = document.querySelector('.local-provider-controls input');
+      input.blur();
+      focusActivePaneContent();
+      return document.activeElement === input;
+    })()`), true, 'entering a local pane awaiting sign-in targets the private startup field');
     const startupUrl = url + '/login?token=fixture-secret';
     // The CI renderer job has a disposable Xvfb clipboard. Local runs never
     // overwrite the user's clipboard; insertText still exercises actual focus.
@@ -226,6 +232,8 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(await run(a, "document.querySelector('.local-provider-controls input').value"), '');
     assert.equal(await run(a, "JSON.stringify({providers:state.providers, views:state.views}).includes('fixture-secret')"), false);
     await until(() => run(a, "document.querySelector('.local-provider-controls').getClientRects().length === 0"), 'successful login hides the connection form');
+    await run(a, "focusActivePaneContent()");
+    await until(() => run(a, "document.activeElement === document.querySelector('.local-provider webview')"), 'the authenticated page receives keyboard focus after sign-in');
     const localTab = await run(a, "layoutSync().flush().then(() => wsViews().tabs.find(t=>t.providerId==='dsh-local').id)");
     const signedIn = await remote.call('web:pane', [{ wsId:'global', tabId:localTab }]);
     assert.ok(signedIn.image, 'remote viewer sees the signed-in loopback service');

@@ -53,6 +53,7 @@ function make(key, space, entries) {
     kill() {},
   };
   const host = new Host({cfg,workspace,ptys,platform:{}});
+  host.methods['device:peers'] = () => [];
   host.addViewer({id:'desktop',send:(e,p) => {
     if (e === 'pty:data' && win && !win.isDestroyed()) win.webContents.send(e,p,key);
   }});

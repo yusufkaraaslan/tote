@@ -1,5 +1,6 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyAssets } from '../scripts/assets.mjs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 const base = resolve(import.meta.dirname, '..');
 
@@ -13,7 +14,7 @@ export async function buildPhone(dir, ports = null) {
     b.onResolve({filter:/^@capacitor\/app$/},()=>({path:'app',namespace:'fake'}));
     b.onLoad({filter:/.*/,namespace:'fake'},()=>({contents:'export const App={addListener:async(name,fn)=>{window[name]=fn},exitApp:async()=>{}};'}));
   }}]});
-  for(const [from,to] of [['../src/shared/taskBoard.css','taskBoard.css'],['../src/shared/finder.css','finder.css'],['../src/shared/review.css','review.css'],['../src/renderer/remoteWeb.css','remoteWeb.css'],['src/index.html','index.html'],['src/styles.css','styles.css'],['node_modules/@xterm/xterm/css/xterm.css','xterm.css']])await copyFile(resolve(base,from),join(dir,to));
+  await copyAssets(dir);
   if (ports) {
     const html = join(dir, 'index.html');
     const sources = Object.values(ports).map(port => 'ws://127.0.0.1:'+port);

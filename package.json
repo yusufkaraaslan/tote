@@ -26,6 +26,7 @@
     "mobile:build": "npm --prefix mobile run sync",
     "mobile:apk": "npm --prefix mobile run apk",
     "test:mobile-ui": "npm --prefix mobile run test:ui",
+    "test:mobile-pty": "npm --prefix mobile run simulate -- --loopback",
     "test:terminal-ui": "electron scripts/test-terminal-ui.js",
     "test:layout-sync-ui": "electron scripts/test-layout-sync-ui.js",
     "test:android-signing": "node scripts/test-android-release-signing.js",

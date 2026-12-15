@@ -80,6 +80,8 @@ jobs:
         run: xvfb-run -a npm run test:background-ui
       - name: Mobile navigation, reading and speech draft
         run: xvfb-run -a npm run test:mobile-ui
+      - name: Phone input, replay and cleanup with two isolated Bash terminals
+        run: xvfb-run -a npm run test:mobile-pty
 
   android:
     name: Android build, native tests and lint

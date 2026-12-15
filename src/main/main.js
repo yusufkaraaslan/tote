@@ -139,13 +139,10 @@ function localOnly(e, what) {
   if (d) throw new Error(what + ' is not available while viewing ' + d.name);
 }
 
-function uniquePath(p) {
-  if (!fs.existsSync(p)) return p;
-  const ext = path.extname(p);
-  const base = p.slice(0, p.length - ext.length);
-  let i = 1;
-  while (fs.existsSync(`${base} (${i})${ext}`)) i++;
-  return `${base} (${i})${ext}`;
+const download = require('./downloads');
+function stageName(item) {
+  try { return download.filename(item.getFilename()); }
+  catch { return 'download'; }
 }
 
 // --- provider sessions ---------------------------------------------------------
@@ -257,18 +254,23 @@ function setupProviderSession(provider, ses = session.fromPartition(partitionFor
     const dev = !sharedSpace && owner && deviceOf(owner);
     if (dev) {
       const stage = path.join(app.getPath('userData'), 'devices', sha(dev.key), 'staging');
-      fs.mkdirSync(stage, { recursive: true });
-      const target = uniquePath(path.join(stage, item.getFilename() || 'download'));
+      fs.mkdirSync(stage, { recursive: true, mode:0o700 });
+      const folder = fs.mkdtempSync(path.join(stage,'download-'));
+      const target = path.join(folder,stageName(item));
       item.setSavePath(target);
-      const wsIdThere = dev.client.call('workspaces:list', []).then((l) => l.active, () => null);
+      const atStart = dev.client.call('workspaces:list',[]).then(
+        list=>list.list.find(w=>w.id===list.active)).catch(()=>null);
       item.once('done', async (e, state) => {
         let landed = target, where = dev.name, outcome = state;
         if (state === 'completed') {
           try {
-            const res = await pushDownload(dev, await wsIdThere, target, provider.id);
+            const space = await atStart;
+            if (!space) throw Error('Could not confirm the original download workspace.');
+            const res = await pushDownload(dev,space,target,provider.id);
             landed = res.path;
             where = dev.name + ' · ' + res.workspace;
             fs.rmSync(target, { force: true });
+            fs.rmdirSync(folder);
           } catch (err) {
             outcome = 'interrupted: ' + err.message + ' (kept at ' + target + ')';
           }
@@ -283,7 +285,7 @@ function setupProviderSession(provider, ses = session.fromPartition(partitionFor
     const stage = path.join(app.getPath('userData'), 'host-downloads');
     fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
     const folder = fs.mkdtempSync(path.join(stage, 'download-'));
-    const target = path.join(folder, path.basename(item.getFilename() || 'download'));
+    const target = path.join(folder,stageName(item));
     item.setSavePath(target);
     const destination = sharedSpace ? Promise.resolve({ wsId: sharedSpace }) : owner
       ? host.call('local:download', viewerIdOf(owner), [])
@@ -296,7 +298,7 @@ function setupProviderSession(provider, ses = session.fromPartition(partitionFor
         try {
           const result = await pinned;
           if (result.error) throw result.error;
-          const res = await host.admin('local:ingest', [{ wsId: result.value.wsId, file: target, providerId: provider.id }]);
+          const res = await host.admin('local:ingest', [{ wsId: result.value.wsId, folder:result.value.folder, file: target, providerId: provider.id }]);
           landed = res.path; where = res.workspace;
           fs.rmdirSync(folder);
         } catch (error) { outcome = 'interrupted: ' + error.message + ' (staged at ' + target + ')'; }
@@ -779,7 +781,9 @@ async function localizeDoc(d, rel, r) {
 /* A finished download, made in a web tab while its window showed another
  * machine, goes to THAT machine's inbox: streamed up in slices, into the space
  * the window was in when the download started. Resolves to where it landed. */
-async function pushDownload(d, wsId, absFile, providerId) {
+async function pushDownload(d, space, absFile, providerId) {
+  let offset = 0;
+  const wsId = space.id, folder = download.scope(space);
   const id = 'u' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
   const name = path.basename(absFile);
   const fd = fs.openSync(absFile, 'r');
@@ -790,7 +794,8 @@ async function pushDownload(d, wsId, absFile, providerId) {
       const n = fs.readSync(fd, buf, 0, CHUNK, null);
       const final = n < CHUNK;
       const res = await d.client.call('workspace:upload',
-        [{ id, wsId, name, providerId, b64: buf.subarray(0, n).toString('base64'), final }]);
+        [{ id, wsId, name, providerId, folder, offset, b64: buf.subarray(0, n).toString('base64'), final }]);
+      offset += n;
       if (final) return res;
     }
   } finally {

@@ -8,7 +8,7 @@
 // so a windowless host can be started later with a plain-node one. The rule is
 // enforced by scripts/test-devices.js, not by good intentions.
 const fs = require('fs');
-const os = require('os');
+const {Downloads} = require('./downloads');
 const path = require('path');
 const { execSync } = require('child_process');
 const Diagnostics = require('../shared/diagnostics');
@@ -36,7 +36,6 @@ const SEND_FILE_MAX = 15 * 1024 * 1024;
 // Transfers between devices move in slices, so a 200 MB download or PDF never
 // sits in one frame (the protocol caps frames at 64 MB) or one buffer.
 const CHUNK_MAX = 4 * 1024 * 1024;
-const UPLOAD_ID = /^[A-Za-z0-9_-]{6,64}$/;
 
 class Host {
   constructor({ cfg, workspace, ptys, platform }) {
@@ -58,7 +57,7 @@ class Host {
     this.search = new (require('./search').WorkspaceSearch)();
     this.methods = methods(this);
     this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
-    this.uploads = new Map();   // upload id -> { dir, file, wsId, providerId }
+    this.uploads = new Downloads(workspace);
   }
 
   /* ----- viewers ----- */
@@ -74,6 +73,7 @@ class Host {
 
   removeViewer(id) {
     this.fileTransfers.drop(id);
+    this.uploads.drop(id);
     this.search.cancel(id);
     this.tasks.cancel(id);
     this.webPanes.remove(id);
@@ -366,36 +366,7 @@ function methods(host) {
       try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
       return { b64: buf.toString('base64'), size, eof: start + len >= size };
     },
-    /* A file arriving from another machine -- a download made in a web tab
-     * there while it was showing this machine. Chunks append to a staging file
-     * named like the download; the last one files it into the inbox of the
-     * space given (fixed when the download STARTED, like any download) and the
-     * staging copy goes. The id is the viewer's, so two transfers never mix. */
-    'workspace:upload': async (ctx, { id, wsId, name, providerId, b64, final }) => {
-      if (!UPLOAD_ID.test(String(id))) throw new Error('Bad upload id');
-      let up = host.uploads.get(id);
-      if (!up) {
-        const base = path.basename(String(name || 'download'));
-        if (!base || base === '.' || base === '..') throw new Error('Bad file name');
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-upload-'));
-        up = { dir, file: path.join(dir, base), wsId: wsId || ctx.wsId, providerId: providerId || '_desktop' };
-        host.uploads.set(id, up);
-      }
-      try {
-        if (b64) fs.appendFileSync(up.file, Buffer.from(b64, 'base64'));
-        else if (!fs.existsSync(up.file)) fs.writeFileSync(up.file, '');
-        if (!final) return { ok: true };
-        const W = host.workspace.scoped(up.wsId);
-        const landed = await W.ingest(up.file, up.providerId);
-        host.uploads.delete(id);
-        fs.rmSync(up.dir, { recursive: true, force: true });
-        return { path: landed, workspace: W.active().name };
-      } catch (e) {
-        host.uploads.delete(id);
-        fs.rmSync(up.dir, { recursive: true, force: true });
-        throw e;
-      }
-    },
+    'workspace:upload': (ctx, request) => host.uploads.receive(ctx,request),
 
     /* ----- settings that belong to the device ----- */
     // Keep-awake is about the machine that stays awake, so it is set THERE --

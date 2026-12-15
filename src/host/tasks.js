@@ -7,7 +7,7 @@ const Data = require('./taskData');
 const Model = require('../shared/tasks');
 const defaults = require('../../config/cli-profiles.json');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const scope = space => space && hash([space.id,space.host,space.path,space.rootVersion]);
+const {scope} = require('../main/downloads');
 const knownProfile = profile => defaults.some(p => p.command && profile.id === p.id && profile.command === p.command &&
   JSON.stringify(p.args) === JSON.stringify(profile.args || []));
 const text = (s='') => typeof s === 'string' ? s.replace(/\r\n?/g,'\n').trim() : null;

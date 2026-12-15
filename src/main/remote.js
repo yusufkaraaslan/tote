@@ -22,6 +22,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const S = require('./sshfix');
+const {component} = require('./downloads');
 
 // Has to clear the 25 MB image cap with room for base64 and a big tree listing.
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -336,8 +337,7 @@ class RemoteFs {
 
   inboxDir(providerId) {
     if (!this.conn.root) throw new RemoteError('Not connected to ' + this.conn.host, this.conn.state);
-    const base = S.remoteResolve(this.conn.root, 'inbox');
-    return providerId ? base + '/' + providerId : base;
+    return this.resolveSafe(providerId ? 'inbox/'+component(providerId) : 'inbox');
   }
 
   isTextFile(name) {
@@ -378,20 +378,20 @@ class RemoteFs {
   }
 
   async stat(rel) {
-    return S.parseStat(await this.conn.text(S.statCommand(this.resolveSafe(rel))));
+    return S.parseStat(await this.conn.text(S.statCommand(this.conn.root,this.resolveSafe(rel))));
   }
 
   async readText(rel) {
     const st = await this.stat(rel);
     if (st.type !== 'file') throw new Error('Not a file: ' + rel);
     if (st.size > this.meta.MAX_READ_BYTES) throw new Error('File too large to edit inline (> 2 MB)');
-    const buf = await this.conn.run(S.catCommand(this.resolveSafe(rel)));
+    const buf = await this.conn.run(S.catCommand(this.conn.root,this.resolveSafe(rel)));
     if (buf.includes(0)) throw new Error('Binary file - open it externally instead');
     return buf.toString('utf8');
   }
 
   async writeText(rel, content) {
-    await this.conn.run(S.writeCommand(this.resolveSafe(rel)), { input: content });
+    await this.conn.run(S.writeCommand(this.conn.root,this.resolveSafe(rel)), { input:content,retry:false });
   }
 
   async readDoc(rel) {
@@ -414,7 +414,7 @@ class RemoteFs {
     if (kind === 'html') {
       const out = Object.assign(base, { fileUrl: pathToFileURL(await this.cache(rel, st)).href });
       if (st.size <= this.meta.MAX_READ_BYTES) {
-        const buf = await this.conn.run(S.catCommand(abs));
+        const buf = await this.conn.run(S.catCommand(this.conn.root,abs));
         if (!buf.includes(0)) out.text = buf.toString('utf8');
       }
       return out;
@@ -424,7 +424,7 @@ class RemoteFs {
       if (st.size > this.meta.MAX_IMAGE_BYTES) {
         return Object.assign(base, { error: this.meta.mb(st.size) + ', larger than the 25 MB view limit' });
       }
-      const buf = await this.conn.run(S.catCommand(abs));
+      const buf = await this.conn.run(S.catCommand(this.conn.root,abs));
       const ext = this.meta.extOf(rel);
       const out = Object.assign(base, {
         dataUrl: 'data:' + (this.meta.MIME[ext] || 'application/octet-stream') + ';base64,' + buf.toString('base64'),
@@ -436,22 +436,22 @@ class RemoteFs {
     if (st.size > this.meta.MAX_READ_BYTES) {
       return Object.assign(base, { error: this.meta.mb(st.size) + ', larger than the 2 MB view limit' });
     }
-    const buf = await this.conn.run(S.catCommand(abs));
+    const buf = await this.conn.run(S.catCommand(this.conn.root,abs));
     if (buf.includes(0)) return Object.assign(base, { error: 'Binary file — open it externally instead' });
     return Object.assign(base, { text: buf.toString('utf8') });
   }
 
   async createFile(rel) {
-    await this.guardedCreate(S.createFileCommand(this.resolveSafe(rel)), rel);
+    await this.guardedCreate(S.createFileCommand(this.conn.root,this.resolveSafe(rel)), rel);
   }
 
   async createFolder(rel) {
-    await this.guardedCreate(S.mkdirCommand(this.resolveSafe(rel)), rel);
+    await this.guardedCreate(S.mkdirCommand(this.conn.root,this.resolveSafe(rel)), rel);
   }
 
   async guardedCreate(command, rel) {
     try {
-      await this.conn.run(command);
+      await this.conn.run(command,{retry:false});
     } catch (e) {
       // The remote script signals a collision by exit code, so the message it
       // printed is what we have to go on.
@@ -461,14 +461,13 @@ class RemoteFs {
   }
 
   async rename(fromRel, toRel) {
-    await this.conn.run(S.renameCommand(this.resolveSafe(fromRel), this.resolveSafe(toRel)));
+    await this.conn.run(S.renameCommand(this.conn.root,this.resolveSafe(fromRel),this.resolveSafe(toRel)),{retry:false});
   }
 
   // No remote wastebasket exists, so this moves into the space's .tote-trash/
   // rather than removing. Recoverable, like shell.trashItem is locally.
   async trash(rel) {
-    const trashDir = S.remoteResolve(this.conn.root, '.tote-trash');
-    await this.conn.run(S.trashCommand(this.resolveSafe(rel), trashDir, String(Date.now())));
+    await this.conn.run(S.trashCommand(this.conn.root,this.resolveSafe(rel),String(Date.now())),{retry:false});
   }
 
   // Chromium writes downloads to local disk, so a remote space stages them and
@@ -476,11 +475,10 @@ class RemoteFs {
   // ~/Downloads, which nothing of ours may empty.
   async ingest(absSource, providerId) {
     const inbox = this.inboxDir(providerId);
-    await this.conn.run(S.mkdirpCommand(inbox));
-    const listing = await this.conn.text(`ls -A ${S.shq(inbox)} 2>/dev/null || true`);
+    const listing = await this.conn.text(S.inboxListingCommand(this.conn.root,inbox));
     const taken = listing.split(/\r?\n/).filter(Boolean);
     const target = inbox + '/' + S.freeName(path.basename(absSource), taken);
-    await this.conn.run(S.writeCommand(target), { inputFile: absSource });
+    await this.conn.run(S.writeCommand(this.conn.root,target,true), { inputFile:absSource,retry:false });
     return target;
   }
 
@@ -488,11 +486,12 @@ class RemoteFs {
   // path: the PDF pane's <webview> and "send to active tab".
   async cache(rel, st) {
     const stat = st || (await this.stat(rel));
-    const key = crypto.createHash('sha1').update(rel).digest('hex').slice(0, 16);
+    if (stat.type!=='file') throw Error('Choose a regular file.');
+    const key = crypto.createHash('sha256').update(JSON.stringify([this.conn.host,this.conn.root,rel])).digest('hex').slice(0,24);
     const file = path.join(this.conn.cacheDir, `${key}-${stat.mtimeMs}${this.meta.extOf(rel)}`);
     if (!fs.existsSync(file)) {
       fs.mkdirSync(this.conn.cacheDir, { recursive: true });
-      const buf = await this.conn.run(S.catCommand(this.resolveSafe(rel)));
+      const buf = await this.conn.run(S.catCommand(this.conn.root,this.resolveSafe(rel)));
       fs.writeFileSync(file, buf);
       this.sweepCache(key, path.basename(file));
     }

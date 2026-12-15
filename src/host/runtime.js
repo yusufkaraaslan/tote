@@ -7,6 +7,7 @@ const { ConfigStore } = require('../main/config');
 const { WorkspaceManager, originApp } = require('../main/workspace');
 const { PtyManager } = require('../main/ptyManager');
 const { Host } = require('./host');
+const {scope} = require('../main/downloads');
 const { DeviceServer, tailnetAuthorizer } = require('./server');
 const { endpoint, authorize, LOCAL_METHODS } = require('./local');
 const P = require('./protocol');
@@ -109,13 +110,14 @@ class Runtime {
       'local:resolve': async (ctx, rel) => this.host.ws(ctx).localFileFor(rel),
       // Chromium needs a synchronous save path. The viewer stages downloads;
       // this snapshot pins the destination before the user can change space.
-      'local:download': ctx => ({ wsId: ctx.wsId, name: this.host.ws(ctx).active().name }),
-      'local:ingest': async (_ctx, { wsId, file, providerId }) => {
+      'local:download': ctx => ({ wsId: ctx.wsId, name: this.host.ws(ctx).active().name, folder:scope(W.space(ctx.wsId)) }),
+      'local:ingest': async (_ctx, { wsId, file, providerId, folder }) => {
         const stage = path.join(this.endpoint.dataDir, 'host-downloads');
         const real = fs.realpathSync(file), root = fs.realpathSync(stage);
         const rel = path.relative(root, real);
         if (!rel || rel.startsWith('..' + path.sep) || rel === '..' || path.isAbsolute(rel)) throw Error('Download is outside staging');
         if (!W.space(wsId)) throw Error('Download workspace was removed; staged file was kept');
+        if (folder && scope(W.space(wsId))!==folder) throw Error('Download workspace changed. The staged file was kept.');
         const destination = W.scoped(wsId);
         const landed = await destination.ingest(real, providerId);
         fs.unlinkSync(real);

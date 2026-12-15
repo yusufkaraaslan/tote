@@ -43,7 +43,7 @@ function shqPath(p) {
 function remoteResolve(root, rel) {
   const r = path.posix.resolve('/', String(root));
   const abs = path.posix.resolve(r, String(rel == null ? '' : rel));
-  if (abs !== r && !abs.startsWith(r + '/')) throw new Error('Path escapes workspace root');
+  if (abs !== r && r!=='/' && !abs.startsWith(r + '/')) throw new Error('Path escapes workspace root');
   return abs;
 }
 
@@ -170,11 +170,14 @@ function fingerprintCommand(root, depth, ignore) {
 // One round trip for "does it exist, is it a file, how big, how old". The two
 // stat spellings are tried in order because -c is GNU and -f is BSD, and the
 // remote may be either; mtime only has to be good enough to notice a change.
-function statCommand(abs) {
-  const p = shq(abs);
-  return [
+function statCommand(root,abs) {
+  if (root===abs) return workspaceDirectory(root,root)+'echo TOTE_STAT=dir';
+  const file = childPath(root,abs), p = quotedLeaf(file);
+  return workspaceDirectory(root,posixDir(file)) + [
+    `[ ! -L ${p} ] || { echo 'File is a link' >&2; exit 1; }`,
     `[ -e ${p} ] || { echo TOTE_STAT=none; exit 0; }`,
     `[ -d ${p} ] && { echo TOTE_STAT=dir; exit 0; }`,
+    `[ -f ${p} ] || { echo 'Choose a regular file' >&2; exit 1; }`,
     `echo TOTE_STAT=file`,
     // BSD wc left-pads its count, and command substitution word-splits it into
     // "TOTE_SIZE= 6" -- so the digits are stripped clean here as well as being
@@ -184,13 +187,32 @@ function statCommand(abs) {
   ].join('\n');
 }
 
-// Work from the physical destination directory. An intermediate symlink must
-// not turn a relative transfer path into a write outside the workspace.
-function workspaceDirectory(root, dir) {
-  return `cd -P ${shq(root)} && root=$(pwd -P) && cd -P ${shq(dir)} || exit 1
+// Start at the pinned directory, verify each component before descending
+// and before creating anything beneath it. A link is never a parent for
+// an upload, rename, preview, cache entry or document.
+function workspaceDirectory(root,dir,create=false) {
+  const base = path.posix.resolve(root), target = remoteResolve(base,dir);
+  let script = `cd -P ${shq(base)} || exit 1
+root=$(pwd -P) || exit 1
+`;
+  const rel = path.posix.relative(base,target);
+  for (const piece of rel ? rel.split('/') : []) {
+    const part = shq('./'+piece);
+    script += `[ ! -L ${part} ] || { echo 'Folder escapes workspace or is a link' >&2; exit 1; }
+`;
+    if (create) script += `[ -d ${part} ] || mkdir ${part} || exit 1\n`;
+    script += `cd -P ${part} || exit 1
 case "$(pwd -P)/" in "\${root%/}/"*) ;; *) echo 'Folder escapes workspace' >&2; exit 1;; esac
 `;
+  }
+  return script;
 }
+function childPath(root,abs) {
+  const file = remoteResolve(root,abs);
+  if (file===path.posix.resolve(root)) throw Error('Choose a file inside the workspace.');
+  return file;
+}
+const quotedLeaf = abs => shq('./'+posixBase(abs));
 
 // Only the host builds these arguments. Start Git and Python independently
 // of the remote shell's GIT_DIR and user startup scripts.
@@ -248,7 +270,10 @@ umask 077; mkdir ${stage} && : > ${temp}`,
   };
 }
 
-const catCommand = (abs) => `cat -- ${shq(abs)}`;
+function catCommand(root,abs) {
+  const file = childPath(root,abs), p = quotedLeaf(file);
+  return workspaceDirectory(root,posixDir(file)) + `[ ! -L ${p} ] && [ -f ${p} ] && cat -- ${p}`;
+}
 
 // Stage in the destination folder and compare the exact bytes on that
 // computer immediately before committing. The source is supplied on stdin.
@@ -273,33 +298,43 @@ echo saved`;
 }
 
 // Content arrives on stdin, so it never passes through a shell at all.
-const writeCommand = (abs) => `mkdir -p ${shq(posixDir(abs))} && cat > ${shq(abs)}`;
-
-// The collision marker goes to stderr, not stdout: that is where a failed
-// command's message is read from, and putting it anywhere else makes the guard
-// depend on which stream happened to be non-empty.
-function createFileCommand(abs) {
-  const p = shq(abs);
-  return `[ -e ${p} ] && { echo TOTE_ERR=exists >&2; exit 4; }\nmkdir -p ${shq(posixDir(abs))} && : > ${p}`;
+function writeCommand(root,abs,exclusive=false) {
+  const file = childPath(root,abs), p = quotedLeaf(file);
+  // noclobber protects a new inbox entry even if another download chose
+  // the same name while the directory listing was in flight.
+  return workspaceDirectory(root,posixDir(file),true) +
+    `[ ! -L ${p} ] || { echo 'File is a link' >&2; exit 1; }
+` + (exclusive ? 'set -C\n' : `if [ ! -e ${p} ]; then set -C; else [ -f ${p} ] || exit 1; fi\n`) +
+    `cat > ${p}`;
 }
 
-function mkdirCommand(abs) {
-  const p = shq(abs);
-  return `[ -e ${p} ] && { echo TOTE_ERR=exists >&2; exit 4; }\nmkdir -p ${p}`;
+function createCommand(root,abs,directory) {
+  const file = childPath(root,abs), p = quotedLeaf(file);
+  return workspaceDirectory(root,posixDir(file),true) +
+    `[ ! -e ${p} ] && [ ! -L ${p} ] || { echo TOTE_ERR=exists >&2; exit 4; }\n` +
+    (directory ? `mkdir ${p}` : `set -C; : > ${p}`);
+}
+const createFileCommand = (root,abs) => createCommand(root,abs,false);
+const mkdirCommand = (root,abs) => createCommand(root,abs,true);
+
+function renameCommand(root,from,to) {
+  const source = childPath(root,from), target = childPath(root,to);
+  const name = quotedLeaf(source), dest = quotedLeaf(target);
+  return workspaceDirectory(root,posixDir(source)) +
+    `[ ! -L ${name} ] && [ -e ${name} ] || exit 1\n` +
+    workspaceDirectory(root,posixDir(target),true) +
+    `[ ! -e ${dest} ] && [ ! -L ${dest} ] || { echo 'Destination exists' >&2; exit 4; }
+mv -- ${shq(source)} ${dest}`;
 }
 
-const renameCommand = (from, to) =>
-  `mkdir -p ${shq(posixDir(to))} && mv -- ${shq(from)} ${shq(to)}`;
-
-// There is no remote wastebasket to hand this to, so a remote trash is a move
-// into the space's own .tote-trash/. Deliberately never `rm`: the local side
-// goes through shell.trashItem and is recoverable, and so is this.
-function trashCommand(abs, trashDir, stamp) {
-  const target = trashDir + '/' + posixBase(abs) + '.' + stamp;
-  return `mkdir -p ${shq(trashDir)} && mv -- ${shq(abs)} ${shq(target)}`;
+// There is no remote wastebasket. Keep the original file inside this
+// workspace so it can be recovered.
+function trashCommand(root,abs,stamp) {
+  return renameCommand(root,abs,root+'/.tote-trash/'+posixBase(abs)+'.'+stamp);
 }
 
-const mkdirpCommand = (abs) => `mkdir -p ${shq(abs)}`;
+const mkdirpCommand = (root,abs) => workspaceDirectory(root,abs,true);
+const inboxListingCommand = (root,dir) => workspaceDirectory(root,dir,true)+'ls -A .';
 
 // A remote inbox filename that is free right now. Same "(1)", "(2)" shape the
 // local ingest uses, decided from a listing rather than by probing one by one.
@@ -543,7 +578,7 @@ module.exports = {
   termCommand, treeCommand, fingerprintCommand, parseProbe, buildTree, parseStat,
   reviewGitCommand, reviewFilesCommand,
   statCommand, directoryCommand, parseDirectory, transferCommands, catCommand, saveDocumentCommand, writeCommand, createFileCommand, mkdirCommand,
-  renameCommand, trashCommand, mkdirpCommand, freeName, posixDir, posixBase,
+  renameCommand, trashCommand, mkdirpCommand, inboxListingCommand, freeName, posixDir, posixBase,
   authUrl, hostKeyPrompt, hostKeyChanged, socketDead, denied, unreachable, loggedOut,
   classify, explain, describe, noSuchUser, unknownHost, needsHuman,
 };

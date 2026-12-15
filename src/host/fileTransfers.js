@@ -123,7 +123,7 @@ class FileTransfers {
     clearTimeout(job.timer);
     try {
       const current = this.workspace.space(job.space.id);
-      if (!current || current.path !== job.space.path || current.host !== job.space.host) throw Error('Workspace folder changed');
+      if (!current || current.path !== job.space.path || current.host !== job.space.host || current.rootVersion !== job.space.rootVersion) throw Error('Workspace folder changed');
       if (start) {
         if (req.op === 'upload') job.size = checkedSize(req.size);
         const ws = this.workspace.scoped(current.id), rel = relative(req.path);
@@ -132,7 +132,7 @@ class FileTransfers {
         let absolutePath;
         if (req.inboxDrop) {
           if (folder !== 'inbox' || req.op !== 'upload') throw Error('Drop files into the workspace inbox');
-          if (backend) await backend.conn.run(S.mkdirpCommand(backend.resolveSafe(folder)), {retry:false});
+          if (backend) await backend.conn.run(S.mkdirpCommand(backend.conn.root,backend.resolveSafe(folder)), {retry:false});
           else fs.mkdirSync(ws.resolveSafe(folder), {recursive:true});
           absolutePath = (backend || ws).resolveSafe(rel);
         }

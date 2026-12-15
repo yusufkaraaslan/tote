@@ -42,3 +42,54 @@ test('SSH save runs with quoted names, concurrent viewers, deletion and a siblin
   assert.throws(() => execFileSync('sh',['-c',cmd],{input:'test',stdio:'pipe'}),/escapes workspace/);
   assert(!fs.existsSync(path.join(dir,'note')));
 });
+
+test('remote file operations stay in their physical workspace and preserve existing files', {skip:process.platform==='win32'},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"tote's ssh checks-"));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root=path.join(dir,'root'), other=path.join(dir,'other');
+  fs.mkdirSync(root); fs.mkdirSync(other);
+  const conn={root,host:'fixture',cacheDir:path.join(dir,'cache'),
+    async run(command,options={}) {
+      const input=options.inputFile ? fs.readFileSync(options.inputFile) : options.input;
+      try { return execFileSync('sh',['-c',command],{input,stdio:'pipe',timeout:3000}); }
+      catch (error) { throw Error(error.stderr?.toString() || 'Remote command failed'); }
+    },
+    async text(command,options){return (await this.run(command,options)).toString();}};
+  const {RemoteFs} = require('../src/main/remote');
+  const backend=new RemoteFs(conn,{ignore:[],meta:{MAX_READ_BYTES:4000,extOf:path.extname,docKind:()=>'text'}});
+  const file = "source folder/test's note.txt";
+  await backend.createFile(file);
+  await backend.writeText(file,'hello');
+  await assert.rejects(backend.createFile(file),/Already exists/);
+  assert.equal(await backend.readText(file),'hello');
+  await backend.rename(file,'other folder/note.txt');
+  await backend.createFile('destination');
+  await assert.rejects(backend.rename('other folder/note.txt','destination'),/Destination exists/);
+  await backend.trash('other folder/note.txt');
+  const saved=fs.readdirSync(path.join(root,'.tote-trash'));
+  assert.equal(saved.length,1);
+  assert.equal(fs.readFileSync(path.join(root,'.tote-trash',saved[0]),'utf8'),'hello');
+  const source=path.join(other,'notes.txt');
+  fs.writeFileSync(source,'untouched');
+  const first=await backend.ingest(source,'qa');
+  const second=await backend.ingest(source,'qa');
+  assert.equal(path.basename(first),'notes.txt');
+  assert.equal(path.basename(second),'notes (1).txt');
+  await assert.rejects(backend.ingest(source,'../wrong'),/Invalid download/);
+  fs.symlinkSync(other,path.join(root,'link'));
+  fs.symlinkSync(source,path.join(root,'linked.txt'));
+  for (const name of ['link/notes.txt','linked.txt']) {
+    await assert.rejects(backend.readText(name),/link/);
+    await assert.rejects(backend.readDoc(name),/link/);
+    await assert.rejects(backend.cache(name),/link/);
+    await assert.rejects(backend.writeText(name,'change'),/link/);
+  }
+  await assert.rejects(backend.rename('destination','link/name'),/escapes/);
+  await assert.rejects(backend.createFile('link/a/file'),/escapes/);
+  await assert.rejects(backend.createFolder('link/nowhere'),/escapes/);
+  await assert.rejects(backend.trash('.'),/inside the workspace/);
+  fs.symlinkSync(other,path.join(root,'inbox','alias'));
+  await assert.rejects(backend.ingest(source,'alias'),/escapes/);
+  assert.deepEqual(fs.readdirSync(other),['notes.txt']);
+  assert.equal(fs.readFileSync(source,'utf8'),'untouched');
+});

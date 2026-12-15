@@ -16,6 +16,7 @@ const { pathToFileURL } = require('url');
 const { relative } = require('../shared/fileTransfer');
 const S = require('./scratch');
 const { RemoteConn, RemoteFs } = require('./remote');
+const {component} = require('./downloads');
 
 // Generated caches: hidden from the tree and, more importantly, never watched.
 // See WATCH_BUDGET -- a single one of these can hold more files than the whole
@@ -240,13 +241,7 @@ class WorkspaceManager {
   async ingestInto(spaceId, absSource, providerId) {
     const space = this.cfg.getWorkspaces().list.find((w) => w.id === spaceId);
     if (!space) throw new Error('Unknown workspace: ' + spaceId);
-    const R = this.backendFor(space);
-    if (R) return R.ingest(absSource, providerId);
-    const inbox = path.join(wsPath(space), 'inbox', providerId || '_desktop');
-    fs.mkdirSync(inbox, { recursive: true });
-    const target = path.join(inbox, path.basename(absSource));
-    fs.copyFileSync(absSource, target);
-    return target;
+    return this.scoped(spaceId).ingest(absSource, providerId || '_desktop');
   }
 
   remoteState(id) {
@@ -558,9 +553,7 @@ class WorkspaceManager {
   }
 
   inboxDir(providerId) {
-    return providerId
-      ? path.join(this.getRoot(), 'inbox', providerId)
-      : path.join(this.getRoot(), 'inbox');
+    return this.resolveSafe(providerId ? path.join('inbox',component(providerId)) : 'inbox');
   }
 
   /* ----- file ops (active workspace) ----- */
@@ -663,6 +656,7 @@ class WorkspaceManager {
     if (R) return R.readText(rel);
     const abs = this.resolveSafe(rel);
     const stat = fs.statSync(abs);
+    if (!stat.isFile()) throw Error('Choose a regular file.');
     if (stat.size > MAX_READ_BYTES) throw new Error('File too large to edit inline (> 2 MB)');
     const buf = fs.readFileSync(abs);
     if (buf.includes(0)) throw new Error('Binary file - open it externally instead');
@@ -677,7 +671,9 @@ class WorkspaceManager {
     // folder holding it -- was deleted underneath it, so recreate the parent
     // the way createFile does rather than failing with ENOENT.
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, 'utf8');
+    const existing = fs.lstatSync(abs,{throwIfNoEntry:false});
+    if (existing && !existing.isFile()) throw Error('Choose a regular file.');
+    fs.writeFileSync(abs,content,{encoding:'utf8',flag:existing?'w':'wx'});
   }
 
   // Everything a doc pane needs to show one file, in one shape. One channel
@@ -691,7 +687,7 @@ class WorkspaceManager {
     const abs = this.resolveSafe(rel);
     const kind = docKind(rel);
     const stat = fs.statSync(abs);
-    if (stat.isDirectory()) throw new Error('Not a file: ' + rel);
+    if (!stat.isFile()) throw new Error('Not a regular file: ' + rel);
     const base = { kind: kind, mtimeMs: stat.mtimeMs, size: stat.size };
     if (kind === 'binary') return base;
     if (kind === 'pdf') return Object.assign(base, { fileUrl: pathToFileURL(abs).href });
@@ -739,7 +735,7 @@ class WorkspaceManager {
     const abs = this.resolveSafe(rel);
     if (fs.existsSync(abs)) throw new Error('Already exists: ' + rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, '');
+    fs.writeFileSync(abs,'',{flag:'wx'});
   }
 
   async createFolder(rel) {
@@ -753,7 +749,11 @@ class WorkspaceManager {
   async rename(fromRel, toRel) {
     const R = this.backend();
     if (R) return R.rename(fromRel, toRel);
-    fs.renameSync(this.resolveSafe(fromRel), this.resolveSafe(toRel));
+    const from = this.resolveSafe(fromRel), to = this.resolveSafe(toRel);
+    if (from===path.resolve(this.getRoot())) throw Error('Cannot rename the workspace root here.');
+    if (from!==to && fs.existsSync(to) && fs.realpathSync(from)!==fs.realpathSync(to))
+      throw Error('A file or folder with this name already exists.');
+    fs.renameSync(from,to);
   }
 
   // Copy a file from anywhere on disk into the active workspace inbox.
@@ -765,15 +765,16 @@ class WorkspaceManager {
     const inbox = this.inboxDir(providerId);
     fs.mkdirSync(inbox, { recursive: true });
     const base = path.basename(absSource);
-    let target = path.join(inbox, base);
     const ext = path.extname(base);
-    let i = 1;
-    while (fs.existsSync(target)) {
-      target = path.join(inbox, base.slice(0, base.length - ext.length) + ` (${i})` + ext);
-      i++;
+    const stem = base.slice(0,base.length-ext.length);
+    for (let i=0; ; i++) {
+      const name = i ? stem+' ('+i+')'+ext : base;
+      const target = this.resolveSafe(path.join(inbox,name));
+      try {
+        fs.copyFileSync(absSource,target,fs.constants.COPYFILE_EXCL);
+        return target;
+      } catch (error) { if (error.code!=='EEXIST') throw error; }
     }
-    fs.copyFileSync(absSource, target);
-    return target;
   }
 
   /* ----- local-path bridges -----
@@ -800,7 +801,7 @@ class WorkspaceManager {
   stagingDir(providerId) {
     if (!this.remoteHooks) throw new Error('Remote support is not wired up yet');
     const dir = path.join(this.remoteHooks.cacheDir, 'staging', this.activeId(),
-                          providerId || '_desktop');
+                          component(providerId || '_desktop'));
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   }

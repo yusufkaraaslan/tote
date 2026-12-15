@@ -965,6 +965,40 @@ describe('transfers', () => {
     } finally { h.cleanup(); }
   });
 
+  test('provider downloads pin the workspace and viewer and preserve duplicate filenames', async () => {
+    const h = hostHarness();
+    try {
+      for (const id of ['first','second']) h.host.addViewer({id,send:()=>{}});
+      const part = (viewer,data,final,other={}) => h.host.call('workspace:upload',viewer,[{
+        id:'same-id',name:'report.pdf',providerId:'chat',wsId:'b',b64:Buffer.from(data).toString('base64'),final,...other}]);
+      await part('first','from A',false);
+      const other = await part('second','from B',true);
+      const second = await part('first','!',true,{offset:6});
+      assert.strictEqual(path.basename(other.path),'report.pdf');
+      assert.strictEqual(path.basename(second.path),'report (1).pdf');
+      assert.strictEqual(fs.readFileSync(other.path,'utf8'),'from B');
+      assert.strictEqual(fs.readFileSync(second.path,'utf8'),'from A!');
+      await assert.rejects(part('second','duplicate',true,{offset:6}),/interrupted/);
+      await assert.rejects(part('second','test',true,{providerId:'../alias'}),/download name/);
+      await part('first','started',false);
+      h.host.removeViewer('first');
+      assert.strictEqual(h.host.uploads.size,0);
+      await part('second','start',false);
+      const data = h.wm.cfg.getWorkspaces();
+      data.list[1].rootVersion = 'reconfigured';
+      h.wm.cfg.saveWorkspaces(data);
+      await assert.rejects(part('second','stop',true),/removed or changed/);
+      data.list.pop(); h.wm.cfg.saveWorkspaces(data);
+      await assert.rejects(part('second','stop',true),/removed or changed/);
+      assert.strictEqual(h.host.uploads.size,0);
+      assert.deepStrictEqual(fs.readdirSync(path.join(h.tmp,'one','inbox')),[]);
+      if (process.platform!=='win32') {
+        fs.symlinkSync(path.join(h.tmp,'two'),path.join(h.tmp,'one','inbox','chat'));
+        await assert.rejects(part('second','test',true,{wsId:'a'}),/escapes/);
+      }
+    } finally { h.cleanup(); }
+  });
+
   test('an upload cannot name its way out of the inbox', async () => {
     const h = hostHarness();
     try {

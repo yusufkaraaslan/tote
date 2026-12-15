@@ -174,9 +174,9 @@ describe('checkArgs / exitArgs', () => {
     assert.strictEqual(S.scpArgs, undefined);
   });
   test('an upload target with a space is shell-quoted by writeCommand', () => {
-    const c = S.writeCommand('/r/inbox/kimi/My Report (1).pdf');
-    assert.ok(c.includes(`'/r/inbox/kimi/My Report (1).pdf'`), c);
-    assert.ok(c.includes(`mkdir -p '/r/inbox/kimi'`), c);
+    const c = S.writeCommand('/r','/r/inbox/kimi/My Report (1).pdf');
+    assert.ok(c.includes(`'./My Report (1).pdf'`), c);
+    assert.ok(c.includes(`mkdir './kimi'`), c);
   });
 });
 
@@ -322,43 +322,43 @@ describe('buildTree', () => {
 
 describe('file-op commands', () => {
   test('stat answers existence, type, size and mtime in one round trip', () => {
-    const c = S.statCommand('/r/a.txt');
+    const c = S.statCommand('/r','/r/a.txt');
     assert.ok(c.includes('TOTE_STAT=none') && c.includes('TOTE_STAT=dir'));
     assert.ok(c.includes('TOTE_SIZE=') && c.includes('TOTE_MTIME='));
   });
   test('stat tries the GNU spelling then the BSD one', () => {
-    const c = S.statCommand('/r/a');
+    const c = S.statCommand('/r','/r/a');
     assert.ok(c.indexOf('stat -c %Y') < c.indexOf('stat -f %m'));
   });
   test('cat guards against a path that looks like a flag', () => {
-    assert.strictEqual(S.catCommand('/r/-rf'), "cat -- '/r/-rf'");
+    assert.ok(S.catCommand('/r','/r/-rf').endsWith("cat -- './-rf'"));
   });
   test('write creates the parent and takes content on stdin, not in the command', () => {
-    assert.strictEqual(S.writeCommand('/r/a/b.txt'), `mkdir -p '/r/a' && cat > '/r/a/b.txt'`);
+    assert.match(S.writeCommand('/r','/r/a/b.txt'),/mkdir '\.\/a'[\s\S]+cat > '\.\/b.txt'/);
   });
   test('createFile refuses to clobber, like the local one', () => {
-    assert.ok(S.createFileCommand('/r/a.txt').includes('TOTE_ERR=exists'));
+    assert.ok(S.createFileCommand('/r','/r/a.txt').includes('TOTE_ERR=exists'));
   });
   test('createFolder refuses to clobber too', () => {
-    assert.ok(S.mkdirCommand('/r/a').includes('TOTE_ERR=exists'));
+    assert.ok(S.mkdirCommand('/r','/r/a').includes('TOTE_ERR=exists'));
   });
   test('the collision marker goes to stderr, where a failure is read from', () => {
-    assert.ok(S.createFileCommand('/r/a').includes('TOTE_ERR=exists >&2'));
-    assert.ok(S.mkdirCommand('/r/a').includes('TOTE_ERR=exists >&2'));
+    assert.ok(S.createFileCommand('/r','/r/a').includes('TOTE_ERR=exists >&2'));
+    assert.ok(S.mkdirCommand('/r','/r/a').includes('TOTE_ERR=exists >&2'));
   });
   test('rename creates the destination parent first', () => {
-    assert.strictEqual(S.renameCommand('/r/a', '/r/x/b'), `mkdir -p '/r/x' && mv -- '/r/a' '/r/x/b'`);
+    assert.match(S.renameCommand('/r','/r/a','/r/x/b'),/mkdir '\.\/x'[\s\S]+mv -- '\/r\/a' '\.\/b'/);
   });
   test('trash moves into .tote-trash and never removes', () => {
-    const c = S.trashCommand('/r/a.txt', '/r/.tote-trash', '1757200000');
+    const c = S.trashCommand('/r','/r/a.txt','1757200000');
     assert.ok(c.includes('mv --') && !/\brm\b/.test(c));
-    assert.ok(c.includes(`'/r/.tote-trash/a.txt.1757200000'`));
+    assert.ok(c.includes(`'./.tote-trash'`) && c.includes(`'./a.txt.1757200000'`));
   });
   test('every builder quotes a hostile filename', () => {
     const evil = "/r/a'; rm -rf ~; '.txt";
-    for (const c of [S.catCommand(evil), S.writeCommand(evil), S.createFileCommand(evil),
-                     S.mkdirCommand(evil), S.renameCommand(evil, evil), S.statCommand(evil),
-                     S.trashCommand(evil, '/r/.t', '1')]) {
+    for (const c of [S.catCommand('/r',evil), S.writeCommand('/r',evil), S.createFileCommand('/r',evil),
+                     S.mkdirCommand('/r',evil), S.renameCommand('/r',evil, evil), S.statCommand('/r',evil),
+                     S.trashCommand('/r',evil, '1')]) {
       assert.ok(!/;\s*rm -rf ~;\s*$/m.test(c.replace(/'\\''/g, '')), c);
       assert.ok(c.includes(`'\\''`), c);
     }
@@ -384,7 +384,7 @@ describe('parseStat', () => {
     assert.strictEqual(S.parseStat('TOTE_STAT=file\nTOTE_SIZE= 6\nTOTE_MTIME= 1757200000\n').size, 6);
   });
   test('the command strips the padding at the source too', () => {
-    assert.ok(S.statCommand('/r/a').includes("tr -d '[:space:]'"));
+    assert.ok(S.statCommand('/r','/r/a').includes("tr -d '[:space:]'"));
   });
   test('a stat that failed both spellings gives mtime 0, not NaN', () => {
     const r = S.parseStat('TOTE_STAT=file\nTOTE_SIZE=10\nTOTE_MTIME=0\n');

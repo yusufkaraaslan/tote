@@ -77,3 +77,7 @@
 #access-list .grow { min-width:min(150px,100%); }
 .device-observer :is(.ws-actions,.sidebar-create,#btn-add-group,#btn-add-ws,#welcome > div) { display:none !important; }
 .device-observer #welcome::after { content:'No terminals in this workspace'; color:#aaa; }
+
+.doc-view.html-gate { display:block; max-width:600px; margin:auto; padding:clamp(18px,4vw,48px); overflow-wrap:anywhere; }
+.html-gate button { min-height:34px; margin:4px 10px 0 0; }
+.html-gate button:last-child { color:var(--accent); }

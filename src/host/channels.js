@@ -51,7 +51,7 @@ const VIEWER = new Set([
   'setup:systemCheck', 'setup:fixNpmPrefix',
   'conn:claudeStatus', 'conn:bindClaude', 'conn:mcpSnippet',
   'pty:run', 'provider:ensureLocal', 'provider:registerPane',
-  'document:copy', 'files:save', 'workspace:openPath', 'workspace:revealPath',
+  'document:preview', 'document:copy', 'files:save', 'workspace:openPath', 'workspace:revealPath',
   'app:openExternal', 'app:newWindow', 'app:version',
   // Which machine this WINDOW looks at is the viewer's business by definition.
   'devices:access', 'devices:setAccess', 'devices:list', 'devices:current', 'devices:view', 'devices:open',
@@ -68,7 +68,7 @@ const HOST_ONLY = new Set([
   'web:open', // Android asks the computer's desktop to open a provider.
   'workspaces:measure', 'workspaces:discardConfirmed', 'workspace:fileBytes',
   // device-to-device transfers, driven by main, never by the renderer
-  'workspace:readChunk', 'workspace:upload',
+  'workspace:readChunk', 'workspace:preview', 'workspace:upload',
 ]);
 
 function kindOf(channel) {

@@ -1308,6 +1308,7 @@ async function loadDoc(id) {
     size: res.size,
     error: res.error || null,
     base: res.base,
+    preview:res.preview,
     conflict: null,
   });
   if (S === state) renderDocBody(id);
@@ -1358,11 +1359,11 @@ function docImageEl(id) {
 // apply inside it and the file needs no copy -- readDoc hands over a file://
 // URL rather than megabytes of base64. Attributes go on before `src`, because
 // setting that is what starts the load.
-function docWebviewEl(id, cls, attrs, failMsg) {
+function docWebviewEl(id, cls, attrs, failMsg, src = docState(id).fileUrl) {
   const wv = document.createElement('webview');
   wv.className = cls;
   for (const [k, v] of Object.entries(attrs)) wv.setAttribute(k, v);
-  wv.setAttribute('src', docState(id).fileUrl || '');
+  wv.setAttribute('src', src || '');
   wv.addEventListener('did-fail-load', (e) => {
     if (e.errorCode === -3 || !e.isMainFrame) return;   // -3 = ABORTED, normal
     const p = docPane(id), doc = docOf(id);
@@ -1375,14 +1376,39 @@ function docWebviewEl(id, cls, attrs, failMsg) {
 
 // Electron renders a PDF with Chromium's own viewer, which is a plugin.
 const docPdfEl = (id) =>
-  docWebviewEl(id, 'doc-pdf', { plugins: '' }, 'This PDF could not be shown in a pane.');
+  docWebviewEl(id, 'doc-pdf', { plugins: '', partition:'tote-pdf' }, 'This PDF could not be shown in a pane.');
 
-// A rendered HTML file. The partition is deliberately its own and not
-// persisted: a page that arrived in the inbox must never be able to reach a
-// provider tab's logged-in cookies, and nothing it stores should outlive the
-// pane. Relative assets still load, because the src is the real file.
-const docHtmlEl = (id) =>
-  docWebviewEl(id, 'doc-html', { partition: 'tote-doc' }, 'This page could not be shown in a pane.');
+// Trust is deliberately local to this rendering. A restored layout, new
+// revision or retargeted pane must never silently run downloaded code.
+function docHtmlEl(id) {
+  const gate = document.createElement('div');
+  gate.className = 'doc-view html-gate';
+  const st = docState(id), path = st.path, wsId = state.workspaces.active, key = state.deviceKey;
+  const text = (tag,value) => {
+    const el = document.createElement(tag); el.textContent = value; gate.append(el); return el;
+  };
+  text('h2','HTML preview');
+  text('p',path);
+  const base = st.base || st.preview;
+  const dirty = st.savedText != null && st.text !== st.savedText;
+  if (dirty) text('p','Save your edits before running the preview.');
+  else if (!base) text('p',st.size > 16*1024*1024 ? 'This page is larger than the 16 MiB preview limit.'
+    : 'A safe preview needs a newer host. Let your agents finish before updating the background host.');
+  else text('p','Run scripts only if you trust this page. The preview can use local scripts, styles and media in its folder. Network requests and provider logins are blocked.' +
+    (isRemote(activeWorkspace()) ? ' SSH previews include only the page itself.' : ''));
+  if (st.savedText != null) text('button','View source').onclick = () => setDocMode(id,'src');
+  if (dirty || !base) return gate;
+  const run = text('button','Run isolated preview');
+  run.onclick = async () => {
+    run.disabled = true;
+    try {
+      const {partition,src} = await tote.previewDocument({path,wsId,base},key);
+      if (!gate.isConnected || docState(id) !== st || state.deviceKey !== key || state.workspaces.active !== wsId) return;
+      gate.replaceWith(docWebviewEl(id,'doc-html',{partition},'The isolated preview could not load.',src));
+    } catch (e) { run.disabled = false; toast(e.message,'error'); }
+  };
+  return gate;
+}
 
 // The kinds with both a rendered and an editable face: markdown, HTML, and SVG
 // -- which readDoc hands back as an image that also carries its own source.
@@ -1644,7 +1670,7 @@ async function recheckDocs() {
       st.conflict = null; hideStale(doc.id); updateDocHead(doc.id); continue;
     }
     const top = docScrollTop(doc.id);
-    Object.assign(st, {kind:res.kind, base:res.base, conflict:null, gone:false,
+    Object.assign(st, {kind:res.kind, base:res.base, preview:res.preview, conflict:null, gone:false,
       text:res.text ?? '', savedText:res.text ?? null, dataUrl:res.dataUrl || null,
       fileUrl:res.fileUrl || null, mtimeMs:res.mtimeMs, size:res.size, error:res.error || null});
     renderDocBody(doc.id);

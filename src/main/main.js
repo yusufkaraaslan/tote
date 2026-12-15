@@ -8,7 +8,11 @@
 // views, terminals -- and serves VIEWERS. Every window is a viewer with its own
 // active space. This file is the viewer side: windows, web sessions, native
 // apps, the wizard, and the IPC routing in front of the host.
-const { app, BrowserWindow, ipcMain, dialog, shell, session, webContents, Menu, clipboard, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain: electronIPC, dialog, shell, session, protocol, webContents, Menu, clipboard, powerMonitor } = require('electron');
+const policy = require('./guestPolicy');
+protocol.registerSchemesAsPrivileged([{scheme:'tote-preview',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
+const livePreview = new (require('./livePreview').LivePreview)(session);
+const ipcMain = policy.viewerIPC(electronIPC,assertViewer);
 const { editMenu } = require('./editMenu');
 const path = require('path');
 const fs = require('fs');
@@ -89,6 +93,10 @@ let lastFocused = null;   // viewer id of the window that last had focus
 const viewing = new Map();
 let swept = [];   // stale temp spaces removed at launch, reported once the UI is up
 
+const viewerURL = pathToFileURL(path.join(__dirname,'..','renderer','index.html')).href;
+const providerSessions = new WeakMap();
+const pendingExternal = new WeakSet();
+const pdfFiles = new WeakMap();
 const partitionFor = (providerId) => `persist:tote-${providerId}`;
 
 // A window's viewer id. One webContents per window, and it outlives nothing.
@@ -141,13 +149,51 @@ function providerViewer(contents) {
   return null;
 }
 
+async function confirmGuest(contents,origin,label) {
+  const owner = providerViewer(contents);
+  if (!owner || owner.isDestroyed() || contents.isDestroyed() || !contents.isFocused()) return false;
+  const result = await dialog.showMessageBox(BrowserWindow.fromWebContents(owner),{
+    type:'question',message:'Allow access to ' + label + '?',detail:origin + ' is requesting this permission.',
+    buttons:['Deny','Allow once'],defaultId:0,cancelId:0,
+  });
+  return result.response === 1;
+}
+
+async function openGuestLink(contents,url) {
+  const link = policy.externalLink(url);
+  const origin = policy.origin(contents.getURL());
+  const provider = providerSessions.get(contents.session);
+  if (!link || !origin || !provider || policy.origin(provider.url) !== origin || pendingExternal.has(contents)) return;
+  const owner = providerViewer(contents);
+  if (!owner || !contents.isFocused()) return;
+  pendingExternal.add(contents);
+  try {
+    const result = await dialog.showMessageBox(BrowserWindow.fromWebContents(owner),{
+      type:'question',message:'Open the ' + (link.protocol === 'tel:' ? 'phone' : 'mail') + ' app?',
+      detail:origin + '\n' + link.href,buttons:['Cancel','Open app'],defaultId:0,cancelId:0,
+    });
+    if (result.response === 1 && !contents.isDestroyed() && policy.origin(contents.getURL()) === origin)
+      await shell.openExternal(link.href);
+  } catch { /* No handler is installed. */ }
+  finally { pendingExternal.delete(contents); }
+}
+
 function setupProviderPopups(contents, privateView = false) {
+  const guard = (event,url) => {
+    const target = event.url || url;
+    if (policy.webURL(target) || target === 'about:blank') return;
+    event.preventDefault();
+    if (!privateView) void openGuestLink(contents,target);
+  };
+  contents.on('will-navigate',guard);
+  contents.on('will-redirect',guard);
   contents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
+    if (policy.webURL(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
           ...(privateView ? { show: false } : {}),
+          webPreferences:{session:contents.session,nodeIntegration:false,contextIsolation:true,sandbox:true,webviewTag:false,webSecurity:true},
           width: 560,
           height: 720,
           autoHideMenuBar: true,
@@ -156,7 +202,7 @@ function setupProviderPopups(contents, privateView = false) {
         },
       };
     }
-    if (!privateView) shell.openExternal(url);
+    if (!privateView) void openGuestLink(contents,url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', win => {
@@ -177,9 +223,17 @@ function setupProviderPopups(contents, privateView = false) {
 // spoofs a desktop Chrome UA, and routes downloads into the ACTIVE workspace's
 // inbox/<provider>/ (resolved at download time, so switching spaces re-routes).
 function setupProviderSession(provider, ses = session.fromPartition(partitionFor(provider.id))) {
+  const privateView = ses !== session.fromPartition(partitionFor(provider.id));
+  providerSessions.set(ses,provider);
+  policy.installPermissions(ses,{provider,privateView,confirm:confirmGuest});
   if (ses.__toteReady) return;
   ses.__toteReady = true;
   ses.setUserAgent(chromeUA(ses));
+  ses.webRequest.onBeforeRequest((details,reply) => {
+    const target = details.url;
+    const blocked = details.resourceType === 'mainFrame' && !policy.webURL(target) && target !== 'about:blank';
+    reply({cancel:blocked || target.startsWith('file:')});
+  });
 
   ses.on('will-download', (event, item, guest) => {
     // Chromium can only write to local disk, so a remote space downloads into a
@@ -246,7 +300,9 @@ function setupProviderSession(provider, ses = session.fromPartition(partitionFor
 }
 
 function setupAllProviderSessions() {
-  for (const p of configStore.getProviders()) setupProviderSession(p);
+  for (const p of configStore.getProviders()) {
+    if (policy.webURL(p.url)) setupProviderSession(p);
+  }
 }
 
 // --- local services (e.g. DeepSeek Harness Web UI) ------------------------------
@@ -338,10 +394,19 @@ async function createWindow(workspaceId) {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      sandbox: true,
     },
   });
   const wc = win.webContents;
   const vid = viewerIdOf(wc);
+  wc.setWindowOpenHandler(()=>({action:'deny'}));
+  wc.on('will-attach-webview',(event,prefs,params) => {
+    const pdf = params.partition === 'tote-pdf' && pdfFiles.get(wc)?.has(params.src);
+    const provider = policy.matchingProvider(configStore.getProviders(),params.partition,params.src);
+    if (!pdf && !provider && !livePreview.allows(wc,params)) return event.preventDefault();
+    policy.lockGuest(prefs,!!pdf);
+  });
+  wc.on('did-attach-webview',(_event,guest)=>livePreview.attach(wc,guest));
   closeGuard.register(win);
   // Registered before the page loads, so its first IPC call finds a viewer.
   // `send` guards on isDestroyed: a closing window can still be handed an
@@ -445,7 +510,12 @@ app.on('web-contents-created', (event, contents) => {
       metaKey: input.meta, ctrlKey: input.control, altKey: input.alt, shiftKey: input.shift,
     });
   });
-  setupProviderPopups(contents);
+  if (providerSessions.has(contents.session)) setupProviderPopups(contents);
+  else {
+    contents.setWindowOpenHandler(()=>({action:'deny'}));
+    contents.on('will-navigate',event=>event.preventDefault());
+    contents.on('will-redirect',event=>event.preventDefault());
+  }
 });
 
 // --- IPC: the host's channels ----------------------------------------------------------
@@ -457,7 +527,8 @@ app.on('web-contents-created', (event, contents) => {
 // A window viewing another device sends the same call to THAT device's host
 // instead. The renderer cannot tell the difference, which is the point.
 function assertViewer(e) {
-  if (!host?.viewers.has(viewerIdOf(e.sender)) || e.senderFrame !== e.sender.mainFrame)
+  if (!e.sender || e.sender.isDestroyed() || !host?.viewers.has(viewerIdOf(e.sender)) ||
+      !e.senderFrame || e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== viewerURL)
     throw Error('This action requires the main Tote window.');
 }
 function route(e, name, args) {
@@ -482,16 +553,22 @@ function route(e, name, args) {
     d = key ? viewing.get(e.sender.id)?.devices.get(key) : null;
     if (key && !d) return Promise.reject(new Error('Requested device is no longer open'));
   }
-  if (!d) return host.call(name, viewerIdOf(e.sender), args);
-  if (!d.up) return Promise.reject(new Error(d.name + ' is offline'));
-  let call = d.client.call(name, args);
-  if (name === 'views:snapshot') call = call.catch(error => {
+  if (d && !d.up) return Promise.reject(new Error(d.name + ' is offline'));
+  let call = d ? d.client.call(name, args) : host.call(name, viewerIdOf(e.sender), args);
+  if (d && name === 'views:snapshot') call = call.catch(error => {
     if (!/(?:Not a host method|Not callable from another device): views:snapshot$/.test(error.message)) throw error;
     return d.client.call('views:get', []).then(views => ({ protocol: 0, views }));
   });
-  // A doc pane is handed a file:// URL for a PDF or an HTML page, and on
-  // another machine that URL names a file that is not here: fetch it first.
-  return name === 'workspace:readDoc' ? call.then((r) => localizeDoc(d, args[0], r)) : call;
+  if (name !== 'workspace:readDoc') return call;
+  return call.then(async r => {
+    if (!r?.fileUrl || r.kind !== 'pdf') return r;
+    const pdf = d ? await localizeDoc(d,args[0],r) : r;
+    const issued = pdfFiles.get(e.sender) || new Set();
+    issued.add(pdf.fileUrl);
+    if (issued.size > 512) issued.delete(issued.values().next().value);
+    pdfFiles.set(e.sender,issued);
+    return pdf;
+  });
 }
 
 function registerHostChannels() {
@@ -519,6 +596,20 @@ ipcMain.handle('clipboard:writeText', (e, text) => {
 });
 
 // Explicit recovery export always uses a picker on the viewing computer.
+ipcMain.handle('document:preview', (e,request,key) => {
+  const wc = e.sender;
+  const device = deviceOf(wc);
+  if ((device?.key || '') !== key) throw Error('Device changed. Reopen this document.');
+  const {path,base,wsId} = request;
+  const client = device?.client;
+  return livePreview.issue(wc,async asset => {
+    if (wc.isDestroyed() || deviceOf(wc) !== device || client !== device?.client)
+      throw Error('Computer changed. Reopen this document.');
+    const args = [{wsId,path,base,asset}];
+    return client ? client.call('workspace:preview',args) : host.call('workspace:preview',viewerIdOf(wc),args);
+  });
+});
+
 ipcMain.handle('document:copy', async (e, name, text) => {
   assertViewer(e);
   if (typeof name !== 'string' || typeof text !== 'string' || Buffer.byteLength(text) > 25 * 1024 * 1024)
@@ -645,7 +736,7 @@ const sha = (s) => crypto.createHash('sha1').update(String(s)).digest('hex').sli
 async function localizeDoc(d, rel, r) {
   if (!r || !r.fileUrl) return r;
   const dir = path.join(app.getPath('userData'), 'devices', sha(d.key), sha(rel + '\u0000' + r.mtimeMs));
-  const file = path.join(dir, path.basename(String(rel)) || 'file');
+  const file = path.join(dir, 'preview.pdf');
   if (!fs.existsSync(file)) {
     fs.mkdirSync(dir, { recursive: true });
     const tmp = file + '.part';
@@ -956,12 +1047,19 @@ ipcMain.handle('provider:ensureLocal', async (e, providerId) => {
 // webview is.
 ipcMain.handle('tab:sendFile', async (e, { wcId, relPath }) => {
   const wc = webContents.fromId(wcId);
-  if (!wc) throw new Error('Tab is not ready yet - click it first, then retry.');
+  const provider = wc && providerSessions.get(wc.session);
+  if (!provider || wc.hostWebContents !== e.sender || wc.getType() !== 'webview' ||
+      policy.origin(wc.getURL()) !== policy.origin(provider.url)) throw Error('Select the provider page before attaching a file.');
+  const frame = wc.mainFrame, page = wc.getURL();
   const file = await hostCall(e, 'workspace:fileBytes', relPath);
+  if (wc.isDestroyed() || wc.mainFrame !== frame || wc.getURL() !== page) throw Error('The page changed. Check the destination.');
   return attachWebFile(wc, file);
 });
 
 function attachWebFile(wc, { name, b64 }) {
+  const provider = providerSessions.get(wc.session);
+  if (!provider || policy.origin(wc.getURL()) !== policy.origin(provider.url))
+    throw Error('Return to the provider page before attaching a file.');
   const script = `(async () => {
     const bin = atob(${JSON.stringify(b64)});
     const bytes = new Uint8Array(bin.length);
@@ -1166,7 +1264,8 @@ ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.on('app:openExternal', (e, url) => {
   // mailto: is here for links in a rendered doc -- the markdown parser allows
   // that scheme, so dropping it here would make those links silently dead.
-  if (/^(https?:\/\/|mailto:)/i.test(url)) shell.openExternal(url);
+  const link = policy.webURL(url) || policy.externalLink(url);
+  if (link) shell.openExternal(link.href).catch(()=>{});
 });
 
 // --- lifecycle -----------------------------------------------------------------------------------------
@@ -1230,6 +1329,8 @@ if (!gotLock) {
     const status = await host.start();
     swept = status.swept || [];
     registerHostChannels();
+    policy.installPermissions(session.defaultSession,{});
+    policy.installPermissions(session.fromPartition('tote-pdf'),{});
     setupAllProviderSessions();
     detectApps();
     if (selfUpdater.automatic()) {

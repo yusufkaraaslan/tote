@@ -92,6 +92,9 @@ server.listen(0, '127.0.0.1', async () => {
     await ready(a); await run(a, "openTab('fixture')");
     const first = await guest(a);
     assert.equal(first.getLastWebPreferences().nodeIntegration, false);
+    assert(first.getLastWebPreferences().sandbox && first.getLastWebPreferences().contextIsolation);
+    assert.equal(first.getLastWebPreferences().webviewTag, false);
+    assert.equal(await first.executeJavaScript("typeof window.tote"),'undefined');
     assert.equal(await first.executeJavaScript('typeof require'), 'undefined');
     assert(!/Electron\//.test(first.getUserAgent()), 'provider UA must use the real Chromium UA without Electron');
     await first.executeJavaScript("document.cookie='fixtureLogin=retained; path=/';document.querySelector('#draft').value='unsent provider draft'");
@@ -113,6 +116,8 @@ server.listen(0, '127.0.0.1', async () => {
     await first.executeJavaScript(`window.open(${JSON.stringify(url + '/popup')});void 0`);
     const popup = await until(() => BrowserWindow.getAllWindows().find(w => w !== a && w.webContents.getURL().endsWith('/popup')), 'OAuth popup');
     assert.equal(popup.webContents.session, first.session, 'popup shares the provider partition');
+    assert.equal(popup.webContents.getLastWebPreferences().sandbox,true);
+    assert.equal(await popup.webContents.executeJavaScript('typeof window.tote'),'undefined');
     assert.match(await popup.webContents.executeJavaScript('document.cookie'), /fixtureLogin=retained/);
     assert.equal(await popup.webContents.executeJavaScript('!!window.opener'), true, 'sandboxed provider popup retains its opener');
     assert.equal((await session.defaultSession.cookies.get({ url })).length, 0, 'provider cookies stay out of the viewer session');

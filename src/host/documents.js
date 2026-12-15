@@ -18,6 +18,13 @@ function target(ws, rel) {
 async function read(ws, rel) {
   const file = await ws.readDoc(rel);
   if (typeof file.text === 'string') file.base = {target:target(ws, rel), revision:digest(file.text)};
+  // Larger generated pages have no editable source. Still bind explicit
+  // script consent to reviewed file identity and bytes.
+  if (file.kind === 'html' && !file.base && file.size <= 16 * 1024 * 1024) {
+    const local = await ws.localFileFor(rel);
+    if (fs.statSync(local).size <= 16 * 1024 * 1024)
+      file.preview = {target:target(ws,rel),revision:digest(fs.readFileSync(local))};
+  }
   return file;
 }
 
@@ -80,4 +87,4 @@ async function save(ws, {path:rel, base, text, recreate = false} = {}) {
   return {ok:true, base:{target:identity, revision:digest(text)}};
 }
 
-module.exports = { read, save };
+module.exports = { read, save, target };

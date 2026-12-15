@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('tote', {
 
   // files (this window's space)
   transferFile: (request, device) => ipcRenderer.invoke('workspace:transfer', request, device),
+  previewDocument: (request,key) => ipcRenderer.invoke('document:preview',request,key),
   saveDocCopy: (name, text) => ipcRenderer.invoke('document:copy', name, text),
   saveTransfer: request => ipcRenderer.invoke('files:save', request),
   getRoot: () => ipcRenderer.invoke('workspace:getRoot'),

@@ -324,6 +324,7 @@ function methods(host) {
     },
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
     'workspace:readDoc': (ctx, rel) => Documents.read(host.ws(ctx), rel),
+    'workspace:preview': (ctx, request) => require('./preview').preview(host.ws(ctx),request),
     'workspace:saveDoc': (ctx, request) => Documents.save(host.ws(ctx), request),
     'workspace:write': async (ctx, rel, content) => { await host.ws(ctx).writeText(rel, content); return true; },
     'workspace:createFile': async (ctx, rel) => { await host.ws(ctx).createFile(rel); return true; },

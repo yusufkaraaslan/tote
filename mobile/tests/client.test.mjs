@@ -7,6 +7,12 @@ const { WebSocket } = require('../../node_modules/ws');
 const { DeviceServer } = require('../../src/host/server');
 const { Sessions } = require('../../src/host/sessions');
 const delay = ms => new Promise(r => setTimeout(r, ms));
+async function waitForOutput(events, predicate, label) {
+  const end = Date.now() + 3000;
+  const found = () => events.some(([event, payload]) => event === 'pty:data' && predicate(payload));
+  while (!found() && Date.now() < end) await delay(10);
+  assert(found(), 'Missing terminal output: ' + label);
+}
 
 async function fixture(t, limits = {}) {
   const viewers = new Map(), writes = [];
@@ -23,7 +29,7 @@ async function fixture(t, limits = {}) {
     },
   };
   sessions.spawn({sid:'session',meta:{wsId:'w',title:'Codex'},spec:{cols:100,rows:35},viewerId:null});
-  sessions.onData('session','already running\r\n'); await delay(20);
+  sessions.onData('session','already running\r\n');
   const server = new DeviceServer({host,device:'test',tote:'0.3.0',authorize:async()=>({ok:true,name:'phone'}),limits});
   await server.start({bind:'127.0.0.1',port:0});
   const port = Number(server.address.split(':').pop());
@@ -41,13 +47,13 @@ test('Android framing works against the real host server and replays on reconnec
   const hello = await c.connect('127.0.0.1',f.port); assert.equal(hello.device,'test');
   assert.equal((await c.call('workspaces:list')).active,'w');
   const meta = await c.call('pty:attach',['session']); assert.equal(meta.cols,100);
-  await delay(30); assert(events.some(([e,p])=>e==='pty:data'&&p.replay&&p.data.includes('already running')));
+  await waitForOutput(events,p=>p.replay&&p.data.includes('already running'),'initial replay');
   await c.call('pty:write',[{id:'session',data:'hello\r'}]); assert(f.writes.includes('hello\r'));
   await assert.rejects(c.call('settings:get'),/Not callable/);
   c.close(); await delay(30); assert.equal(f.sessions.get('session').alive,true);
-  f.sessions.onData('session','while phone was away\r\n'); await delay(20);
-  const after = [], second = f.client(after); await second.connect('127.0.0.1',f.port); await second.call('pty:attach',['session']); await delay(30);
-  assert(after.some(([,p])=>p.replay&&p.data.includes('while phone was away')));
+  f.sessions.onData('session','while phone was away\r\n');
+  const after = [], second = f.client(after); await second.connect('127.0.0.1',f.port); await second.call('pty:attach',['session']);
+  await waitForOutput(after,p=>p.replay&&p.data.includes('while phone was away'),'reconnect replay');
   assert.equal(f.sessions.get('session').cols,100,'attaching never resizes the shared PTY');
 });
 
@@ -110,8 +116,8 @@ test('slow mobile parser is retired by the real host while its session survives 
   for(let i=0;i<5;i++){f.sessions.onData('session','line '+i+'\r\n');await delay(10);}
   for(let i=0;i<50&&!closed;i++)await delay(10);
   assert.match(closed.message,/fell behind/);assert.equal(f.sessions.get('session').alive,true);
-  const events=[],again=f.client(events);await again.connect('127.0.0.1',f.port);await again.call('pty:attach',['session']);await delay(30);
-  assert(events.some(([,p])=>p.replay&&p.data.includes('line 4')));
+  const events=[],again=f.client(events);await again.connect('127.0.0.1',f.port);await again.call('pty:attach',['session']);
+  await waitForOutput(events,p=>p.replay&&p.data.includes('line 4'),'replay following parser timeout');
   assert.deepEqual(f.writes,[]);
 });
 
@@ -150,10 +156,17 @@ test('live terminal events follow detach and attach without mixing sessions', as
   const f = await fixture(t), events=[], c=f.client(events);
   f.sessions.spawn({sid:'second',meta:{wsId:'second-space'},spec:{cols:160,rows:83},viewerId:null});
   t.after(()=>f.sessions.forget('second'));
-  await c.connect('127.0.0.1',f.port);await c.call('pty:attach',['session']);await delay(20);
-  f.sessions.onData('session','LIVE_FIRST');await delay(20);
-  assert(events.some(([,p])=>!p.replay&&p.data==='LIVE_FIRST'));
-  await c.call('pty:detach',[{id:'session'}]);await c.call('pty:attach',['second']);await delay(20);
-  events.length=0;f.sessions.onData('session','OLD_SESSION');f.sessions.onData('second','LIVE_SECOND');await delay(20);
+  await c.connect('127.0.0.1',f.port);await c.call('pty:attach',['session']);
+  await waitForOutput(events,p=>p.id==='session'&&p.replay,'first replay');
+  f.sessions.onData('session','LIVE_FIRST');
+  await waitForOutput(events,p=>p.id==='session'&&!p.replay&&p.data==='LIVE_FIRST','first live frame');
+  await c.call('pty:detach',[{id:'session'}]);await c.call('pty:attach',['second']);
+  await waitForOutput(events,p=>p.id==='second'&&p.replay,'second replay');
+  events.length=0;f.sessions.onData('session','OLD_SESSION');
+  // Drain the detached session before producing the new frame. A leaked
+  // event would then precede LIVE_SECOND on the same ordered connection.
+  await new Promise(resolve=>f.sessions.map.get('session').mirror.write('',resolve));
+  f.sessions.onData('second','LIVE_SECOND');
+  await waitForOutput(events,p=>p.id==='second'&&!p.replay&&p.data==='LIVE_SECOND','second live frame');
   assert.equal(events.length,1);assert.equal(events[0][1].id,'second');assert.equal(events[0][1].data,'LIVE_SECOND');
 });

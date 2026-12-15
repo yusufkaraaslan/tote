@@ -19,8 +19,10 @@ function fixture() {
   const write = (name, data) => fs.writeFileSync(path.join(dir, 'config', name + '.json'), JSON.stringify(data));
   write('workspaces', { active: 'a', list: ['a', 'b'].map(id => ({ id, name: id, path: path.join(dir, id) })) });
   write('settings', { bridgeDownloads: false, shareDevice: false, keepAwake: false });
+  // Use the same real shell as the Windows package smoke test. Disable
+  // AutoRun and command echo so only executed output can prove readiness.
   const shell = process.platform === 'win32'
-    ? {command:'powershell.exe', args:['-NoLogo','-NoProfile','-NoExit','-Command',"function global:prompt { 'TOTE_READY> ' }"]}
+    ? {command:'cmd.exe', args:['/d','/q','/k','echo','TOTE_READY']}
     : {command:'/bin/sh', args:[]};
   write('cli-profiles', [{ id: 'probe', name: 'Shell', ...shell }]);
   return dir;
@@ -136,14 +138,13 @@ test('a real PTY survives its starting process exiting and reconnect preserves s
       let received='';
       await h.addViewer({id:'first',send(event,payload){if(event==='pty:data'){received+=payload.data;h.ack('first',payload.delivery);}}});
       await h.call('pty:spawn','first',[{sid:'survivor',profileId:'probe',cols:91,rows:27}]);
-      // ConPTY creation can precede the first PowerShell prompt. Wait for
-      // the prompt before submitting exactly one command on a cold runner.
+      // ConPTY can be created before the shell accepts interactive input.
       if(process.platform==='win32'){
         const ready=Date.now()+10000;
-        while(!received.includes('TOTE_READY>')&&Date.now()<ready)await new Promise(r=>setTimeout(r,25));
-        if(!received.includes('TOTE_READY>'))throw Error('PowerShell prompt did not appear');
+        while(!received.includes('TOTE_READY')&&Date.now()<ready)await new Promise(r=>setTimeout(r,25));
+        if(!received.includes('TOTE_READY'))throw Error('Shell startup marker did not appear');
       }
-      await h.call('pty:write','first',[{id:'survivor',data:${JSON.stringify(process.platform === 'win32' ? `$env:TOTE_MARKER='${marker}';[Console]::WriteLine('BEFORE-'+$env:TOTE_MARKER)\r` : `TOTE_MARKER='${marker}'; printf '\\nBEFORE-%s\\n' "$TOTE_MARKER"\r`)}}]);
+      await h.call('pty:write','first',[{id:'survivor',data:${JSON.stringify(process.platform === 'win32' ? `set TOTE_MARKER=${marker}\recho BEFORE-%TOTE_MARKER%\r` : `TOTE_MARKER='${marker}'; printf '\\nBEFORE-%s\\n' "$TOTE_MARKER"\r`)}}]);
       const deadline=Date.now()+15000;
       while(!received.includes(${JSON.stringify('BEFORE-' + marker)})&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));
       if(!received.includes(${JSON.stringify('BEFORE-' + marker)}))throw Error('Shell did not establish fixture state');
@@ -152,7 +153,7 @@ test('a real PTY survives its starting process exiting and reconnect preserves s
     let output = '', errors = '';
     child.stdout.on('data', b => { output += b; }); child.stderr.on('data', b => { errors += b; });
     // Accepted input is not proof that the shell has executed it. Establish the
-    // state first (including cold PowerShell startup) before killing its owner.
+    // state first, including cold shell startup, before killing its owner.
     await until(() => { if (child.exitCode !== null) throw Error(errors); return output.includes('started'); }, 'starting process', 30000);
     const status = await host.admin('local:status');
     child.kill('SIGKILL'); await new Promise(resolve => child.once('close', resolve)); child = null;
@@ -163,7 +164,7 @@ test('a real PTY survives its starting process exiting and reconnect preserves s
     } });
     const attached = await host.call('pty:attach', 'reopened', ['survivor']);
     assert.equal(attached.alive, true); assert.equal(attached.cols, 91); assert.equal(attached.rows, 27);
-    const query = process.platform === 'win32' ? "[Console]::WriteLine('ALIVE-'+$env:TOTE_MARKER)\r" : "printf '\\nALIVE-%s\\n' \"$TOTE_MARKER\"\r";
+    const query = process.platform === 'win32' ? "echo ALIVE-%TOTE_MARKER%\r" : "printf '\\nALIVE-%s\\n' \"$TOTE_MARKER\"\r";
     await host.call('pty:write', 'reopened', [{ id: 'survivor', data: query }]);
     await until(() => received.includes('ALIVE-' + marker), 'preserved environment');
     await assert.rejects(host.admin('local:stop'), /terminals are running/);

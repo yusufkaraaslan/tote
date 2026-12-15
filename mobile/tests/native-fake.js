@@ -97,6 +97,11 @@ export function socketFactory(url){
   },close(){}};
   state.activeSocket=socket;setTimeout(()=>socket.onopen(),1);return socket;
 }
+export const Drafts={
+  loadDrafts:async()=>state.vault || {revision:''},
+  saveDrafts:async({value})=>state.vault={revision:crypto.randomUUID(),value},
+  clearDrafts:async()=>{delete state.vault;},
+};
 export const Native={checkUpdates:async()=>{state.updateChecks=(state.updateChecks||0)+1;if(state.updateFail)throw Error('offline');return {tag_name:'v'+updateVersion,draft:false,prerelease:false};},openUpdates:async({version})=>{state.openedVersion=version;state.updateOpened=(state.updateOpened||0)+1;},diagnostics:async()=>({tailscaleInstalled:true,pendingFrames:0,pendingBytes:0,queuedBytes:0}),exportDiagnostics:async({text})=>{state.exported=text;return {saved:true};},showKeyboard:async()=>{state.keyboards++;}};
 export const Speech={addListener:async(_,fn)=>{state.listener=fn;},start:()=>new Promise((resolve,reject)=>{state.speech={resolve,reject};queueMicrotask(()=>state.listener({listening:true}));}),stop:async()=>{state.speech?.resolve({text:'Keep the desktop layout unchanged.'});state.speech=null;},cancel:async()=>{state.speech?.reject(Error('Canceled'));state.speech=null;}};
 const discoveryListeners={};

@@ -3,13 +3,14 @@ import { Terminal } from '@xterm/xterm';
 import { App } from '@capacitor/app';
 import { renderTerminalReading, TERMINAL_THEME } from './reading.js';
 import { attachTerminalTouch } from './terminalTouch.js';
+import { createRecovery } from './draftRecovery.js';
 import { createPhoneChrome } from './phoneChrome.js';
 import { createNavigation } from './navigation.js';
 import { createFileBrowser } from './files.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
-import { Files, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
+import { Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
@@ -30,7 +31,7 @@ let devices = load('tote.devices', []), selectedDevice = null, client = null;
 let spaces = [];
 let wsId = null, views = {}, sessions = [], groups = [], group = null, pane = null;
 let selection = load('tote.selection', {}), drafts = new Map();
-const sending = new Set(); // Terminal drafts stay in memory, never on the host.
+const sending = new Set(); // The host receives only explicitly submitted messages.
 const closing = new Set();
 const accessPending = new Set();
 let sizeController = null, observationConfirmed = false;
@@ -100,7 +101,18 @@ const selectionKey = () => JSON.stringify([selectedDevice?.id, wsId]);
 const inputKey = () => draftKey(selectedDevice?.id, wsId, pane?.ref || pane?.id);
 function notify(message) { diagnosticLog.add('terminal', message); $('notice').textContent = message; $('notice').hidden = false; clearTimeout(messageTimer); messageTimer = setTimeout(() => $('notice').hidden = true, 6500); }
 function banner(message) { $('connection-banner').textContent = message; $('connection-banner').hidden = !message; }
-function rememberDraft() { if (selectedDevice && pane?.kind === 'term') drafts.set(inputKey(), $('draft').value); }
+const recovery = createRecovery(Drafts, {notice:notify, changed:renderDraftCount});
+function rememberDraft() {
+  if (!selectedDevice || pane?.kind !== 'term') return;
+  const key = inputKey(), text = $('draft').value;
+  if (text) drafts.set(key, text); else drafts.delete(key);
+  const current = recovery.active(key);
+  recovery.edit(key,text,{
+    label:[pane.title,spaces.find(w => w.id === wsId)?.name,selectedDevice.name].filter(Boolean).join(' · '),
+    run:pane.session?.runId || current?.run || '', uncertain:current?.uncertain && current.text === text || false,
+  });
+  renderDraftCount();
+}
 const chrome = createPhoneChrome({key:inputKey, onInput:() => { rememberDraft(); controls(); }});
 function fitDraft() {
   const d = $('draft'), follow = followingOutput();
@@ -154,7 +166,16 @@ function renderDevices() {
     const button = document.createElement('button'); button.className = 'connect'; button.textContent = d.name;
     const sub = document.createElement('small'); sub.textContent = availability.get(d.id) || 'Remembered computer'; button.append(sub); button.onclick = () => openDevice(d);
     const remove = document.createElement('button'); remove.className = 'remove'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove ' + d.name);
-    remove.onclick = () => { devices = devices.filter(x => x.id !== d.id); save('tote.devices', devices); renderDevices(); };
+    remove.onclick = async () => {
+      if (recovery.status().enabled) {
+        if (!confirm('Remove “' + d.name + '” and delete its protected drafts from this phone?')) return;
+        try { await recovery.removeDevice(d.id); } catch { return; }
+        for (const key of drafts.keys()) if (JSON.parse(key)[0] === d.id) drafts.delete(key);
+      }
+      devices = devices.filter(x => x.id !== d.id);
+      save('tote.devices',devices);
+      renderDevices(); renderDraftCount();
+    };
     row.append(button, remove); $('devices').append(row);
   }
 }
@@ -555,13 +576,26 @@ $('close-terminal-menu').onclick = closeTerminal;
 $('draft').oninput = () => { rememberDraft(); controls(); };
 $('composer').onsubmit = async e => {
   e.preventDefault(); const text = $('draft').value, key = inputKey(); if (!text.trim() || $('send').disabled) return;
+  if (recovery.active(key)?.uncertain && !confirm('The previous message may have arrived. Send again to this terminal?')) return;
+  rememberDraft();
   sending.add(key); controls();
   try {
     // xterm paste wraps multiline input only when the host application enabled bracketed paste.
     const data = term?.modes.bracketedPasteMode ? '\x1b[200~' + text + '\x1b[201~\r' : text.replace(/\r?\n/g, '\n') + '\r';
     await writeInput(data);
-    if (inputKey() === key && $('draft').value === text) { $('draft').value = ''; drafts.delete(key); }
-  } catch (e) { notify(e.message + ' Input may have reached the host; check before resending.'); }
+    if (inputKey() === key && $('draft').value === text) $('draft').value = '';
+    if (drafts.get(key) === text) {
+      drafts.delete(key); recovery.edit(key,''); renderDraftCount();
+      recovery.flush().catch(() => {});
+    }
+  } catch (e) {
+    const current = recovery.active(key);
+    if (current?.text === text) {
+      recovery.edit(key,text,{...current,uncertain:true});
+      recovery.flush().catch(() => {});
+    }
+    notify(e.message + ' Input may have reached the host. Check before resending.');
+  }
   sending.delete(key); controls();
 };
 const keys = {
@@ -745,28 +779,87 @@ $('diagnostics-save').onclick = async () => {
 };
 
 let updateVersion = null;
-function renderUpdateDrafts() {
-  rememberDraft();
-  const list = $('updates-drafts'); list.replaceChildren();
-  for (const [key, text] of drafts) {
-    if (!text.trim()) continue;
-    const row = document.createElement('section'), label = document.createElement('label');
-    label.textContent = `Saved draft ${list.children.length + 1} — select and copy before discarding`;
-    const value = document.createElement('textarea'); value.value = text; value.readOnly = true; label.append(value);
-    const discard = document.createElement('button'); discard.textContent = 'Discard this draft';
-    discard.onclick = () => {
+function renderDraftCount() {
+  const total = [...drafts.values()].filter(text => text.trim()).length + recovery.recovered().length;
+  for (const id of ['home-drafts','open-drafts']) $(id).textContent = total ? 'Drafts (' + total + ')' : 'Drafts';
+  $('updates-draft-review').hidden = !total;
+}
+function renderUpdateDrafts() { rememberDraft(); renderDraftCount(); }
+function draftList() {
+  const list = $('phone-drafts'), status = recovery.status();
+  list.replaceChildren();
+  $('recover-on').checked = status.enabled;
+  $('recover-on').disabled = status.broken;
+  $('draft-reset').hidden = !status.broken;
+  $('drafts-status').textContent = status.problem || (status.enabled ? 'Protected on this phone' : 'In memory until Tote closes');
+  function add({key,text,label,uncertain,run,id,at}, prior) {
+    if (!text.trim()) return;
+    const row = document.createElement('section'), heading = document.createElement('label');
+    heading.textContent = (prior ? 'Recovered · ' : '') + (label || 'Unsent message') +
+      (at ? ' · ' + new Date(at).toLocaleString() : '');
+    if (uncertain) heading.textContent += ' · Delivery unconfirmed';
+    const value = document.createElement('textarea');
+    value.value = text;
+    value.readOnly = true;
+    heading.append(value);
+    row.append(heading);
+    const sameRun = () => pane?.kind === 'term' && inputKey() === key && run && pane.session?.runId === run;
+    if (prior && sameRun() && !$('draft').value) {
+      const restore = document.createElement('button');
+      restore.textContent = 'Restore to this message';
+      restore.onclick = async () => {
+        if (!sameRun() || $('draft').value || !recovery.recovered().some(item => item.id === id)) return draftList();
+        $('draft').value = text;
+        drafts.set(key,text);
+        recovery.edit(key,text,{label,run,uncertain});
+        await recovery.discard(id).catch(() => {});
+        controls();
+        $('drafts-dialog').close();
+        $('draft').focus();
+      };
+      row.append(restore);
+    }
+    const discard = document.createElement('button');
+    discard.textContent = 'Discard this draft';
+    discard.className = 'discard';
+    discard.onclick = async () => {
       if (!confirm('Discard this unsent draft? Copy any text you want to keep first.')) return;
-      // Never erase a newer buffer if an asynchronous edit changed the draft.
+      if (prior) { await recovery.discard(id).catch(() => {}); draftList(); return; }
       rememberDraft();
-      if (drafts.get(key) !== text) { renderUpdateDrafts(); return; }
+      if (drafts.get(key) !== text || sending.has(key)) { draftList(); return; }
       if (inputKey() === key && $('draft').value === text) { $('draft').value = ''; controls(); }
       if (inputKey() === key && sharedPane?.input.value === text) sharedPane.input.value = '';
-      drafts.delete(key); renderUpdateDrafts();
+      drafts.delete(key);
+      recovery.edit(key,''); recovery.flush().catch(() => {});
+      draftList();
     };
-    row.append(label, discard); list.append(row);
+    row.append(discard);
+    list.append(row);
   }
-  $('updates-draft-review').hidden = !list.children.length;
+  for (const item of recovery.recovered()) add(item,true);
+  for (const [key,text] of drafts) add(recovery.active(key) || {key,text},false);
+  if (!list.children.length) list.textContent = 'No unsent messages.';
+  renderDraftCount();
 }
+function openDrafts() {
+  rememberDraft();
+  draftList();
+  $('drafts-dialog').showModal();
+}
+$('home-drafts').onclick = $('open-drafts').onclick = $('updates-draft-review').onclick = openDrafts;
+$('drafts-close').onclick = () => $('drafts-dialog').close();
+$('recover-on').onchange = async () => {
+  const on = $('recover-on').checked;
+  if (!on && !confirm('Turn off recovery and delete the protected copies? Open messages will stay in memory.')) return draftList();
+  $('recover-on').disabled = true;
+  await recovery.setEnabled(on).catch(() => {});
+  draftList();
+};
+$('draft-reset').onclick = async () => {
+  if (!confirm('Permanently remove the unreadable protected copy?')) return;
+  await recovery.setEnabled(false).catch(() => {});
+  draftList();
+};
 function updateProgress(s) {
   $('updates-install').hidden = s.phase !== 'ready';
   $('updates-cancel').hidden = s.phase !== 'downloading';
@@ -791,7 +884,7 @@ $('updates-install').onclick = async () => {
     return;
   }
   if ([...drafts.values()].some(text => text.trim())) {
-    $('updates-progress').textContent = 'Save or clear your phone drafts before installing an update. Review unsent drafts above.'; return;
+    $('updates-progress').textContent = 'Save or clear your phone drafts before installing an update. Review unsent drafts first.'; return;
   }
   // Keep editing frozen through verification, permission settings and the OS
   // installer. Returning from settings never automatically starts installation.
@@ -826,13 +919,14 @@ $('updates-open').onclick = async () => {
     $('updates-status').textContent = 'Insert or clear the text in your web pane before installing.';
     return;
   }
-  if ([...drafts.values()].some(text => text.trim())) { $('updates-status').textContent = 'Save or clear your phone drafts before installing an update. Drafts are currently kept only in memory.'; return; }
+  if ([...drafts.values()].some(text => text.trim())) { $('updates-status').textContent = 'Save or clear your phone drafts before installing an update. Open Drafts to review them.'; return; }
   try { await Native.openUpdates({ version: updateVersion }); } catch { $('updates-status').textContent = 'Could not open the release page.'; }
 };
 
 async function init() {
   renderDevices();
   await initNative();
+  await recovery.init();
   await Discovery.addListener('candidate', candidate => { if (candidate.scan === activeScan && scanning && !selectedDevice && !paused) search.add(candidate); });
   await Discovery.addListener('finished', event => { if (event.scan !== activeScan) return; scanning = false; discoveryStatus(); if (event.error) notify(event.error);
     clearTimeout(discoveryTimer);
@@ -840,9 +934,10 @@ async function init() {
   });
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
-  await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { stopSearch(); cancelVoice(); rememberDraft(); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
+  await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
   await App.addListener('backButton', () => {
-    if ($('updates-dialog').open) $('updates-dialog').close();
+    if ($('drafts-dialog').open) $('drafts-dialog').close();
+    else if ($('updates-dialog').open) $('updates-dialog').close();
     else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close();
     else if (navigation.isOpen()) navigation.close();
     else if ($('recording').open) cancelVoice();

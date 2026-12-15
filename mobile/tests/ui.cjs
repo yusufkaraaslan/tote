@@ -248,9 +248,9 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#connection-banner').hidden && !document.querySelector('#close-terminal').disabled");
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:kill').length"),2,'reconnect never retries close');
   assert.equal(await run(`!!document.querySelector('[data-pane="desktop-${closingId}"]')`),false,'closed terminal stays dismissed after refresh');
-  await run("document.querySelector('#open-updates').click()");
-  await until("[...document.querySelectorAll('#updates-drafts textarea')].some(t=>t.value==='Follow my session')");
-  await run("document.querySelector('#updates-close').click()");
+  await run("document.querySelector('#open-drafts').click()");
+  await until("[...document.querySelectorAll('#phone-drafts textarea')].some(t=>t.value==='Follow my session')");
+  await run("document.querySelector('#drafts-close').click()");
   await select('groups','review');
   await run("document.querySelector('#close-terminal').click()");
   await until("document.querySelector('#workspace').dataset.pane==='l1'");
@@ -334,13 +334,13 @@ app.whenReady().then(async()=>{
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");
-  await run("[...document.querySelectorAll('#devices .remove')].forEach(b=>b.click());document.querySelector('#home-updates').click()");
-  await until("[...document.querySelectorAll('#updates-drafts textarea')].some(t=>t.value==='orphaned draft')");
-  await run("window.oldConfirm=window.confirm;window.confirm=()=>false;[...document.querySelectorAll('#updates-drafts textarea')].find(t=>t.value==='orphaned draft').closest('section').querySelector('button').click()");
-  assert(await run("[...document.querySelectorAll('#updates-drafts textarea')].some(t=>t.value==='orphaned draft')"),'cancel keeps an orphaned draft');
-  await run("window.confirm=()=>true;[...document.querySelectorAll('#updates-drafts textarea')].find(t=>t.value==='orphaned draft').closest('section').querySelector('button').click();window.confirm=oldConfirm;void 0");
-  assert.equal(await run("[...document.querySelectorAll('#updates-drafts textarea')].some(t=>t.value==='orphaned draft')"),false,'explicit discard releases an orphaned draft');
-  await run("document.querySelector('#updates-close').click()");
+  await run("[...document.querySelectorAll('#devices .remove')].forEach(b=>b.click());document.querySelector('#home-drafts').click()");
+  await until("[...document.querySelectorAll('#phone-drafts textarea')].some(t=>t.value==='orphaned draft')");
+  await run("window.oldConfirm=window.confirm;window.confirm=()=>false;[...document.querySelectorAll('#phone-drafts textarea')].find(t=>t.value==='orphaned draft').closest('section').querySelector('button').click()");
+  assert(await run("[...document.querySelectorAll('#phone-drafts textarea')].some(t=>t.value==='orphaned draft')"),'cancel keeps an orphaned draft');
+  await run("window.confirm=()=>true;[...document.querySelectorAll('#phone-drafts textarea')].find(t=>t.value==='orphaned draft').closest('section').querySelector('button').click();window.confirm=oldConfirm;void 0");
+  assert.equal(await run("[...document.querySelectorAll('#phone-drafts textarea')].some(t=>t.value==='orphaned draft')"),false,'explicit discard releases an orphaned draft');
+  await run("document.querySelector('#drafts-close').click()");
   assert.deepEqual(errors,[]);console.log('Mobile UI passed: drawer navigation, phone-only wrapping, terminal view toggle, live output, fresh workspace sessions, empty spaces, stale event filtering, scroll following, groups, per-session drafts, voice stop/cancel, reconnect, confirmed terminal close, close failures and races, preserved drafts, files, compact layout.');app.exit(0);
  }catch(e){console.error(e);app.exit(1);}
 });

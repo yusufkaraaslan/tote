@@ -44,8 +44,8 @@
 #version-notice { padding: 8px 14px; color: #dbbd87; background: #30271a; font-size: 12px; }
 
 #updates-dialog { max-height: 85dvh; overflow: auto; }
-#updates-drafts section { margin: 14px 0; }
-#updates-drafts textarea { width: 100%; min-height: 90px; resize: vertical; }
+#phone-drafts section { margin: 14px 0; }
+#phone-drafts textarea { width: 100%; min-height: 90px; resize: vertical; }
 
 #web-dialog { max-height: 85dvh; overflow: auto; }
 #web-providers { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 20px; }
@@ -182,3 +182,10 @@ button.icon, #nav-toggle { display:grid; place-items:center; width:48px; height:
   #composer { padding-inline:3px; gap:2px; }
   #file-toolbar { gap:2px; }
 }
+
+.draft-toggle { display:flex; align-items:center; color:var(--fg); min-height:48px; gap:12px; margin:6px 0; }
+#recover-on { width:22px; height:22px; accent-color:var(--accent); }
+#phone-drafts section { padding-top:16px; border-top:1px solid var(--line); }
+#phone-drafts button { margin:0 8px 8px 0; }
+#phone-drafts .discard { color:#f6ada2; }
+#phone-drafts label { overflow-wrap:anywhere; }

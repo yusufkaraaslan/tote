@@ -84,6 +84,7 @@ class Sessions {
     mirror.onData((reply) => { if (s.ptyId !== null) this.ptys.write(s.ptyId, reply); });
     const s = {
       meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), startedAt:Date.now(),
+              profileTitle:meta?.title || 'Terminal',
               agentSource:signals?.source, confirmedInput:true, alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
       ptyId: null, mirror, ser, signals,
       submitted:new Set(), pendingWrites:new Set(), choices:new Map(),

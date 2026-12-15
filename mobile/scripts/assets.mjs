@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path';
 
 const sources = [
   '../src/shared/taskBoard.css', '../src/shared/finder.css', '../src/shared/review.css',
-  '../src/renderer/remoteWeb.css', 'src/index.html', 'src/styles.css',
+  '../src/shared/sessionName.css', '../src/renderer/remoteWeb.css', 'src/index.html', 'src/styles.css',
   'node_modules/@xterm/xterm/css/xterm.css',
 ];
 

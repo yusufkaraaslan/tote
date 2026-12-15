@@ -172,3 +172,29 @@ test('current and legacy queries never mislabel an unreachable computer',async()
   assert.equal(value.version,0);
   await assert.rejects(Inbox.read(async()=>{throw Error('offline');},legacy),/offline/);
 });
+
+test('same-profile names follow a live run and refuse stale, invalid and observer changes', t=>{
+  const sessions = new Sessions({launch:()=>1,kill:()=>{},write:()=>assert.fail('naming sent input')},()=>{});
+  t.after(()=>sessions.killWhere(()=>true));
+  const ops = new Operations({sessions,workspace:{list:()=>[{id:'one',name:'Atlas'},{id:'two',name:'Report'}]},cfg:{}});
+  for (const [sid,wsId] of [['a','one'],['b','one'],['c','two']]) sessions.spawn({sid,meta:{wsId,title:'Codex'},spec:{},viewerId:'app'});
+  const rows = ()=>Inbox.index([{key:'',name:'Local',online:true,data:ops.preview()}]).rows;
+  const a = rows().find(s=>s.id==='a');
+  assert.equal(a.displayTitle,'Codex · '+a.runId.slice(-6));
+  assert.equal(rows().find(s=>s.id==='c').displayTitle,'Codex');
+  const ctx = {viewer:{id:'app'}};
+  const change = {type:'name',...Inbox.destination(a),name:'  Build QA ',previousTitle:'Codex'};
+  for (const name of ['x\n','\x1b[32m','spoof\u202e','A'.repeat(65), 0])
+    assert.throws(()=>ops.action(ctx,{...change,name}),/64 characters/);
+  assert.throws(()=>ops.action({viewer:{readOnly:true}},change),/read-only/);
+  assert.throws(()=>ops.action(ctx,{...change,runId:'other'}),/session changed/);
+  ops.action(ctx,change);
+  assert.throws(()=>ops.action(ctx,change),/name changed/);
+  assert.equal(Inbox.search(rows(),'codex build')[0].title,'Build QA');
+  assert.equal(rows().find(s=>s.id==='b').displayTitle,'Codex');
+  assert.equal(sessions.get('a').profileTitle,'Codex');
+  ops.action(ctx,{...change,name:'',previousTitle:'Build QA'});
+  assert.equal(sessions.get('a').title,'Codex');
+  sessions.onExit('a',0);
+  assert.throws(()=>ops.action(ctx,change),/ended/);
+});

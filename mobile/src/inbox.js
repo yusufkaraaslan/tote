@@ -22,9 +22,9 @@ export function createInbox(open) {
     button.className = 'inbox-session';
     button.dataset.priority = row.waiting ? 'waiting' : row.review ? 'review' : 'normal';
     const name = document.createElement('strong'), state = document.createElement('span'), sub = document.createElement('small');
-    name.textContent = row.title || 'Terminal';
+    name.textContent = row.displayTitle;
     state.textContent = Inbox.describe(row);
-    sub.textContent = [row.workspace,row.device.name,row.readOnly ? 'Read-only' : '',Inbox.age(row.when)].filter(Boolean).join(' · ');
+    sub.textContent = [row.profileTitle !== row.title && row.profileTitle,row.workspace,row.device.name,row.readOnly ? 'Read-only' : '',Inbox.age(row.when)].filter(Boolean).join(' · ');
     button.disabled = !row.device.online;
     button.append(name,state,sub);
     button.onclick = () => open(row.device.device,Inbox.destination(row));

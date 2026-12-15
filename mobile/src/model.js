@@ -1,3 +1,5 @@
+import Inbox from '../../src/shared/inbox.js';
+
 // Mobile selection is local. Never save a narrow screen's layout to views.json.
 export function tailnetAddress(value) {
   const text = String(value || '').trim();
@@ -20,6 +22,7 @@ export function leaves(tree) {
 }
 export function workspaceGroups(view = {}, sessions = [], wsId) {
   const live = sessions.filter(s => s.wsId === wsId);
+  const display = Inbox.displayNames(live);
   const byId = new Map(live.map(s => [s.id, s]));
   const used = new Set();
   const groups = (view.groups || (view.tiling ? [{ ...view.tiling, id: 'legacy', name: 'Main' }] : [])).map((g, i) => ({
@@ -28,7 +31,7 @@ export function workspaceGroups(view = {}, sessions = [], wsId) {
       if (l.kind === 'term') {
         used.add(l.ref);
         const session = byId.get(l.ref);
-        return { id: l.id, kind: 'term', ref: l.ref, session, title: session?.title || 'Ended terminal', unavailable: !session };
+        return { id: l.id, kind: 'term', ref: l.ref, session, title: session ? display(session) : 'Ended terminal', unavailable: !session };
       }
       if (l.kind === 'doc') {
         const doc = view.docs?.find(d => d.id === l.ref);
@@ -39,7 +42,7 @@ export function workspaceGroups(view = {}, sessions = [], wsId) {
     }),
   }));
   const other = live.filter(s => !used.has(s.id));
-  if (other.length) groups.push({ id: '_sessions', name: 'Other terminals', panes: other.map(s => ({ id: s.id, ref: s.id, kind: 'term', title: s.title || 'Terminal', session: s })) });
+  if (other.length) groups.push({ id: '_sessions', name: 'Other terminals', panes: other.map(s => ({ id: s.id, ref: s.id, kind: 'term', title: display(s), session: s })) });
   return groups.length ? groups : [{ id: '_empty', name: 'Main', panes: [] }];
 }
 export function chooseSelection(groups, preferredGroup, preferredPane, preferLive = false) {

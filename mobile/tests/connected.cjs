@@ -16,7 +16,7 @@ async function answerFromPhone({ folder, primary, studio, changeMenu }) {
     if (data.t === 'call' || data.t === 'ack') sent.push(data);
   });
   studio.wss.on('connection',record);
-  win.webContents.on('console-message',(_e,l,m)=>{if (/Uncaught|ReferenceError|TypeError/.test(m)) errors.push(m);});
+  win.webContents.on('console-message',({message})=>{if (/Uncaught|ReferenceError|TypeError/.test(message)) errors.push(message);});
   async function until(expr) {
     for (let i=0; i<240; i++) {
       if (await run(expr)) return;
@@ -85,6 +85,22 @@ async function answerFromPhone({ folder, primary, studio, changeMenu }) {
     assert.match(await run("document.querySelector('#request-status').textContent"),/Awaiting confirmation/);
     assert.equal(await run("document.getElementById('device-label').textContent"),'Awaiting agent · Studio PC');
     await capture('handoff-phone-reconnected');
+    await run("document.querySelector('#more').click();document.querySelector('#name-session').click()");
+    await until("!!document.querySelector('.session-name[open] input')");
+    await run("document.querySelector('.session-name input').value='Save file QA'");
+    win.setContentSize(360,316);
+    await until("innerWidth===360 && innerHeight===316");
+    const nameFits = "['.session-name input','.session-name button.primary'].every(q=>{const el=document.querySelector(q), r=el.getBoundingClientRect(), frame=el.closest('dialog').getBoundingClientRect();return r.top>=frame.top && r.bottom<=frame.bottom && r.left>=frame.left && r.right<=frame.right && r.height>=48;})";
+    assert(await run(nameFits),'keep both input and Save name visible above the keyboard');
+    await capture('handoff-phone-name');
+    win.setContentSize(639,97);
+    await until("innerWidth===639 && innerHeight===97");
+    assert(await run(nameFits),'keep session naming reachable with a landscape keyboard');
+    win.setContentSize(390,844);
+    await until("innerHeight===844");
+    await run("document.querySelector('.session-name .primary').click()");
+    await until("!document.querySelector('.session-name[open]') && document.querySelector('#pane-label').textContent==='Save file QA'");
+    assert.equal(await run("document.querySelector('#draft').value"),next);
     assert.equal(studio.seq,2,'unexpected replacement viewer');
     assert.equal(sent.filter(m=>m.m==='pty:attach').length,2);
     assert(sent.filter(m=>m.t==='ack').length>=2,'each replay needs an acknowledged frame');

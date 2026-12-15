@@ -29,7 +29,7 @@
       if (matches(kind,title,detail)) items.push({kind,title,detail,run});
     };
     for (const row of data.rows) if (row.device.online) {
-      add('Agent',row.title || 'Terminal',row.workspace+' · '+row.device.name+' · '+row.label,() => center.reveal(row));
+      add('Agent',row.displayTitle,[row.profileTitle !== row.title && row.profileTitle,row.workspace,row.device.name,row.label].filter(Boolean).join(' · '),() => center.reveal(row));
     }
     for (const task of data.tasks) if (task.device.online && window.Tasks)
       add('Task',task.title,[task.workspace,task.device.name,task.status].join(' · '),() => window.Tasks.open(task));

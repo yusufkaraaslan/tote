@@ -14,6 +14,17 @@
     return session.working && session.signaling ? 'working' : 'running';
   }
   const destination = row => ({id:row.id, runId:row.runId, wsId:row.wsId});
+  // Two copies of a CLI profile often have the same title. Use the same
+  // stable short identifier as the task picker, only when needed.
+  function displayNames(sessions) {
+    const title = s => typeof s.title === 'string' && s.title.trim() || 'Terminal';
+    const key = s => JSON.stringify([s.wsId,title(s).toLowerCase()]);
+    const counts = new Map();
+    for (const s of sessions) {
+      if (s && (!s.kind || s.kind === 'agent')) counts.set(key(s),(counts.get(key(s)) || 0) + 1);
+    }
+    return s => title(s) + (counts.get(key(s)) > 1 && typeof s.runId === 'string' && s.runId ? ' · '+s.runId.slice(-6) : '');
+  }
   function index(devices) {
     const rows = [], offline = [], legacy = [], tasks = [];
     for (const device of devices) {
@@ -22,11 +33,12 @@
       const data = device.data;
       if (!data) continue;
       const names = new Map(data.spaces.map(w => [w.id,w.name]));
+      const displayName = displayNames(data.sessions);
       for (const session of data.sessions) {
         if (!session?.id || (session.kind && session.kind !== 'agent')) continue;
         const state = kind(session), event = session.attention;
         const token = JSON.stringify([device.key,session.wsId,session.id,session.runId || '']);
-        rows.push({...session, token, device, state, label:labels[state],
+        rows.push({...session, displayTitle:displayName(session), token, device, state, label:labels[state],
           workspace:names.get(session.wsId) || 'Removed workspace',
           waiting:waiting.has(state), review:state === 'review',
           readOnly:!!(data.readOnly || session.readOnly),
@@ -46,11 +58,11 @@
     const search = typeof module === 'object' && module.exports ? require('./search') : root.ToteSearch;
     if (search) {
       const matches = search.query(text);
-      return rows.filter(row => matches(row.title,row.workspace,row.device.name,row.label,row.profileId));
+      return rows.filter(row => matches(row.displayTitle || row.title,row.workspace,row.device.name,row.label,row.profileId,row.profileTitle));
     }
     const keywords = text.toLowerCase().trim().split(/\s+/);
     return rows.filter(row => {
-      const target = [row.title,row.workspace,row.device.name,row.label,row.profileId].join(' ').toLowerCase();
+      const target = [row.displayTitle || row.title,row.workspace,row.device.name,row.label,row.profileId,row.profileTitle].join(' ').toLowerCase();
       return keywords.every(word => target.includes(word));
     });
   }
@@ -85,7 +97,7 @@
     if (!data || !Array.isArray(data.sessions) || !Array.isArray(data.spaces)) throw Error('Invalid Inbox response.');
     return data;
   }
-  const api = {index,label:s => labels[kind(s)],kind,search,destination,age,describe,read};
+  const api = {index,displayNames,label:s => labels[kind(s)],kind,search,destination,age,describe,read};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ToteInbox = api;
 })(typeof window !== 'undefined' ? window : globalThis);

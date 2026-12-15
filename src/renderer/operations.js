@@ -78,6 +78,15 @@
   }
   function update() {
     data = model.index([...records.values()]);
+    for (const row of data.live) {
+      const t = sliceFor(row.device.key)?.terms.get(row.id);
+      if (!t || typeof t.runId !== 'string' || t.runId !== row.runId || t.wsId !== row.wsId) continue;
+      t.pane.title.title = [row.profileTitle,row.runId.slice(-6)].filter(Boolean).join(' · ');
+      if (t.name === row.displayTitle) continue;
+      t.name = row.displayTitle;
+      t.pane.title.textContent = t.name;
+      t.term.textarea?.setAttribute('aria-label',t.name+' terminal input');
+    }
     window.Tasks?.update(data);
     const count = data.waiting.length + data.review.length;
     const badge = $('#needs-count');
@@ -226,8 +235,16 @@
       const muted = state.settings.mutedRuns?.includes?.(t.runId);
       menu.appendChild(ctxItem(muted?'Unmute session notifications':'Mute session notifications',()=>toggleMute(t.runId).catch(fail)));
     }
-    const row = data.rows.find(r => r.id === t.sid && r.device.key === t.deviceKey && r.wsId === t.wsId);
+    const row = data.rows.find(r => r.id === t.sid && r.runId === t.runId && r.device.key === t.deviceKey && r.wsId === t.wsId);
     if (t.readOnly || !t.runId || row?.readOnly) return;
+    if (row?.profileTitle && row.alive && row.device.online) {
+      menu.appendChild(ctxItem('Name session…',() => {
+        window.ToteSessionName.show(row,row.workspace+' · '+row.device.name,async request => {
+          await tote.opsAction(request,row.device.key);
+          fresh().catch(fail);
+        });
+      }));
+    }
     const selected = row || {id:t.sid,runId:t.runId,wsId:t.wsId,device:{key:t.deviceKey}};
     const label = row?.attention ? row.review ? 'Mark reviewed' : 'Mark request handled…' : 'Mark for review';
     menu.appendChild(ctxItem(label,() => change(selected,row?.attention ? 'acknowledge' : 'mark').catch(fail)));
@@ -239,7 +256,8 @@
     button.disabled = !row.device.online;
     button.dataset.key = row.token;
     const info = el('span','ops-who');
-    info.append(el('strong','',row.title || 'Terminal'),el('small','',row.workspace + ' · ' + row.device.name));
+    const subtitle = [row.profileTitle !== row.title && row.profileTitle,row.workspace,row.device.name].filter(Boolean).join(' · ');
+    info.append(el('strong','',row.displayTitle),el('small','',subtitle));
     const status = el('span','ops-state');
     status.append(el('i'),el('span','',model.describe(row)));
     button.append(info,status,el('time','',model.age(row.when)),el('span','ops-arrow','→'));
@@ -279,7 +297,7 @@
     }
     const matches = model.search(filter === 'all' ? data.rows : filter === 'waiting' ? data.waiting : data.review, search.value);
     const next = JSON.stringify([filter,data.tasks.map(t=>[t.device.key,t.revision]),data.devices.map(d => [d.name,d.online,d.data?.version]),
-      matches.map(row => [row.token,row.title,row.readOnly,row.workspace,row.state,model.describe(row),row.notice,model.age(row.when)])]);
+      matches.map(row => [row.token,row.displayTitle,row.profileTitle,row.readOnly,row.workspace,row.state,model.describe(row),row.notice,model.age(row.when)])]);
     if (signature === next) return;
     signature = next;
     computers.replaceChildren();

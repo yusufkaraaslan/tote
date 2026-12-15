@@ -133,7 +133,7 @@ async function test() {
     return c;
   };
   win = new BrowserWindow({width:1340,height:820,show:false,webPreferences:{preload,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
-  win.webContents.on('console-message',(_e,l,m)=>{if (/Uncaught|ReferenceError|TypeError/.test(m)) errors.push(m);});
+  win.webContents.on('console-message',({message})=>{if (/Uncaught|ReferenceError|TypeError/.test(message)) errors.push(message);});
   await win.loadFile(path.join(root,'src/renderer/index.html'));
   await until("state.sliceLoaded && window.AgentCenter?.data.rows.length===5");
   await run("document.getElementById('btn-inbox').click()");
@@ -177,6 +177,17 @@ async function test() {
     folder:path.join(scratch,'phone'), primary, studio:server,
   });
   assert.deepEqual(writes,[['studio',peer.sessions.map.get('same').ptyId,'Support old saves.\r']]);
+  assert.equal(spawns.length,5); assert.equal(resizes.length,0);
+  await run("AgentCenter.fresh()");
+  await until("state.terms.get('same')?.name==='Save file QA'");
+  assert.equal(await run("state.slices.get('').terms.get('same').name"),'Research');
+  assert.equal(await run("state.terms.get('same').pane.title.textContent"),'Save file QA');
+  await run("state.terms.get('same').pane.head.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:500,clientY:70}));[...document.querySelectorAll('#context-menu .ctx-item')].find(b=>b.textContent.includes('Name session')).click()");
+  await until("document.querySelector('.session-name[open] input')?.value==='Save file QA'");
+  await capture('session-name');
+  await run("document.querySelector('.session-name input').value='';document.querySelector('.session-name button.primary').click()");
+  await until("state.terms.get('same').name==='Save migration' && !document.querySelector('.session-name[open]')");
+  assert.equal(writes.length,1);
   assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   phone = await connect();
   const snapshot = await phone.call('ops:snapshot');
@@ -334,7 +345,7 @@ async function test() {
   assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   await run('Promise.all([...layoutSyncs.values()].map(sync=>sync.flush()))');
   assert.deepEqual(errors,[]);
-  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, preserved follow-up, accessibility checks, private notification, permission review, stale choice rejection, scoped search, confirmed tasks, workflow, handoff and offline status.');
+  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, cross-viewer naming, preserved follow-up, accessibility checks, private notification, permission review, stale choice rejection, scoped search, confirmed tasks, workflow, handoff and offline status.');
 }
 app.whenReady().then(test).then(()=>finish(0),e=>{console.error(e);finish(1);});
 function finish(code) {

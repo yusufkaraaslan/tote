@@ -9,6 +9,7 @@ import { createNavigation } from './navigation.js';
 import { createFileBrowser } from './files.js';
 import { createPermissionChoice } from './permissionChoice.js';
 import { createInbox, requestLabel } from './inbox.js';
+import SessionName from '../../src/shared/sessionName.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
@@ -211,6 +212,8 @@ function renderAccess() {
 function controls() {
   renderAccess();
   const request = pane?.kind === 'term' && pane.session;
+  $('name-session').hidden = restricted || !request?.profileTitle || !request.alive || request.kind !== 'agent';
+  $('name-session').disabled = !ready || busy || inputBlocked() || attached !== pane?.ref;
   $('request-action').hidden = restricted || !request?.confirmedInput || !!(request.kind && request.kind !== 'agent');
   $('request-action').disabled = !ready || busy || inputBlocked() || requestPending;
   $('request-action').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
@@ -661,6 +664,17 @@ function hostEvent(event, p) {
   }
 }
 $('open-inbox').onclick = home;
+$('name-session').onclick = () => {
+  if ($('name-session').disabled || $('name-session').hidden) return;
+  const s = pane.session, c = client;
+  const where = [spaces.find(w => w.id === wsId)?.name,selectedDevice?.name].filter(Boolean).join(' · ');
+  SessionName.show(s,where,async request => {
+    if (client !== c || pane?.session?.runId !== s.runId || wsId !== s.wsId || inputBlocked())
+      throw Error('Reopen the session before naming it.');
+    await c.call('ops:action',[request]);
+    if (client === c) refresh().catch(e=>notify(e.message));
+  });
+};
 $('request-action').onclick = async () => {
   if ($('request-action').disabled || $('request-action').hidden) return;
   const s = pane.session, c = client, id = s.id;
@@ -1290,6 +1304,7 @@ async function init() {
     }
   });
   await App.addListener('backButton', () => {
+    if (SessionName.back()) return;
     if ($('choice-dialog').open) permissionChoice.cancel();
     else if ($('phone-alerts').open) $('phone-alerts').close();
     else if (phoneClose.open) phoneClose.close('cancel');

@@ -87,6 +87,11 @@ test('target, manual input, lifecycle, consent and revision races invalidate del
   const task = await get((await create()).id);
   const send = preview=>op(task,'send',preview);
   let preview = await op(task,'prepare');
+  await host.call('ops:action','other',[{...agent,wsId:'code',type:'name',previousTitle:session.meta.title,name:'Build QA'}]);
+  assert.equal((await get(task.id)).agent.title,'Build QA');
+  await assert.rejects(send(preview),/Preview expired/);
+  assert.equal(writes.length,0);
+  preview = await op(task,'prepare');
   await host.sessions.write(agent.id,'typing','viewer');
   await assert.rejects(send(preview),/input changed/);
   preview = await op(task,'prepare');

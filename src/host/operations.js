@@ -8,7 +8,7 @@ class Operations {
     const {workspace, sessions} = this.host;
     const spaces = workspace.list().map(({id,name}) => ({id,name}));
     const rows = sessions.list().filter(s => s.kind === 'agent').map(s => ({
-      id:s.id, runId:s.runId, wsId:s.wsId, title:s.title, profileId:s.profileId,
+      id:s.id, runId:s.runId, wsId:s.wsId, title:s.title, profileId:s.profileId, profileTitle:s.profileTitle,
       alive:s.alive, exitCode:s.exitCode, viewers:s.viewers, startedAt:s.startedAt, endedAt:s.endedAt,
       lastOutputAt:s.lastOutputAt, lastEventAt:s.lastEventAt, attention:s.attention,
       working:s.working, source:s.agentSource, signaling:s.signaling, signalsUnavailable:s.signalsUnavailable,
@@ -33,8 +33,8 @@ class Operations {
     const rank = s => s.attention ? 0 : s.alive ? 1 : 2;
     for (const s of sessions.sort((a,b) => rank(a)-rank(b))) {
       const space = !included.has(s.wsId) && names.has(s.wsId) && {id:s.wsId, name:names.get(s.wsId)};
-      const {id,runId,wsId,title,alive,exitCode,startedAt,endedAt,lastOutputAt,attention,working,signaling,signalsUnavailable} = s;
-      const row = {id,runId,wsId,title,alive,exitCode,startedAt,endedAt,lastOutputAt,attention,working,signaling,signalsUnavailable};
+      const {id,runId,wsId,title,profileTitle,alive,exitCode,startedAt,endedAt,lastOutputAt,attention,working,signaling,signalsUnavailable} = s;
+      const row = {id,runId,wsId,title,profileTitle,alive,exitCode,startedAt,endedAt,lastOutputAt,attention,working,signaling,signalsUnavailable};
       const bytes = Buffer.byteLength(JSON.stringify([space,row]));
       if (bytes > left || result.sessions.length >= 128) { result.partial = true; continue; }
       left -= bytes;
@@ -55,7 +55,15 @@ class Operations {
   action(ctx, request) {
     if (ctx.viewer.readOnly) throw Error('This device has read-only access.');
     const {meta} = this.session(ctx,request);
-    if (request.type === 'mark') {
+    if (request.type === 'name') {
+      if (!meta.alive || request.previousTitle !== meta.title)
+        throw Error('This session ended or its name changed. Reopen it before renaming.');
+      const name = request.name;
+      if (typeof name !== 'string' || name.length > 64 ||
+          /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(name))
+        throw Error('Use one line of up to 64 characters for the name.');
+      meta.title = name.trim().normalize('NFC') || meta.profileTitle;
+    } else if (request.type === 'mark') {
       if (meta.attention) throw Error('This session already has a request.');
       meta.attention = {kind:'review', id:randomUUID(), at:Date.now(), manual:true};
     } else if (request.type === 'acknowledge') {

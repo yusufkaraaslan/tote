@@ -33,7 +33,8 @@ function publicTask(task,spaces,queue,sessions) {
   const waitingFor = task.after && queue.get(task.after)?.status !== 'done' ? queue.get(task.after)?.title || 'Previous step' : null;
   const later = !!task.dueAt && Date.now() < task.dueAt;
   const hint = task.status === 'active' && !detached && meta?.attention?.kind || null;
-  return {...publicData,missing:!same,detached,waitingFor,later,hint};
+  const agent = task.agent && !detached && !Model.closed(task) ? {...task.agent,title:meta.title} : task.agent;
+  return {...publicData,agent,missing:!same,detached,waitingFor,later,hint};
 }
 function editable(task,data,session) {
   const fields = {...step(data),context:text(data.context),dueAt:data.dueAt ?? null,priority:!!data.priority,agent:session};
@@ -200,14 +201,14 @@ class Tasks {
       // Store the digest only. The excerpt never enters the saved prompt.
       const screen = screenText(s,16,4000);
       if (!screen.trim()) throw Error('The terminal is blank. Wait for the agent prompt before previewing.');
-      this.tickets.set(viewer,{token,id:task.id,revision:task.revision,hash:hash(message),screen:screenHash(s),
+      this.tickets.set(viewer,{token,id:task.id,revision:task.revision,hash:hash(message),agentName:s.meta.title,screen:screenHash(s),
         until:Date.now()+90000,epoch:s.inputEpoch,last:s.meta.lastEventAt});
       return {token,message,screen};
     }
     const ticket = this.tickets.get(viewer);
     this.cancel(viewer);
     const valid = () => ticket && ticket.token === req.token && ticket.id === task.id &&
-      ticket.revision === task.revision && ticket.hash === hash(message) && req.message === message &&
+      ticket.revision === task.revision && s.meta.title === ticket.agentName && ticket.hash === hash(message) && req.message === message &&
       Date.now() < ticket.until && s.inputEpoch === ticket.epoch && s.meta.lastEventAt === ticket.last && screenHash(s) === ticket.screen;
     if (!valid()) throw Error('Preview expired, the screen changed or input changed. Check the agent and preview again.');
     // No untrusted terminal control codes are allowed in message. Compose a

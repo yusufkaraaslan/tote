@@ -1,0 +1,46 @@
+dialog.session-name {
+  box-sizing:border-box; width:min(410px,94vw); max-height:94dvh; margin:auto; padding:20px;
+  border:1px solid #474840; border-radius:12px; background:#141512; color:#eeefe9; overflow:auto;
+  font:14px/1.45 system-ui,sans-serif; text-align:left; box-shadow:0 12px 60px #0008;
+}
+.session-name::backdrop { background:#050602aa; }
+.session-name h2 { margin:0; font-size:1.35em; }
+.session-name p { margin:6px 0 16px; color:#b9bcb1; overflow-wrap:anywhere; }
+.session-name input, .session-name button {
+  border-radius:6px; border:1px solid #585954; font:inherit; background:#20211e;
+  min-height:36px; padding:6px 12px; color:inherit; margin:0;
+}
+.session-name label { display:block; color:#eeefe9; }
+.session-name input { display:block; width:100%; color:#eeefe9; background:#090a08; margin-top:6px; box-sizing:border-box; }
+.session-name input::placeholder { color:#a7a99e; }
+.session-name footer { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.session-name button.primary { background:#ffbb59; color:#241703; border-color:transparent; font-weight:600; }
+.session-name button:hover:enabled { filter:brightness(1.2); }
+.session-name :focus-visible { outline:2px solid #ffc56c; outline-offset:2px; }
+.session-name [role=alert]:not(:empty) { color:#ffb7a9; margin:12px 0; overflow-wrap:anywhere; }
+@media (pointer:coarse), (max-width:640px) {
+  dialog.session-name { padding:16px; font-size:16px; }
+  .session-name input, .session-name button { min-height:48px; }
+}
+
+/* Keep the name and actions together when the software keyboard opens. */
+@media (max-height:430px) {
+  dialog.session-name { padding:12px; line-height:1.25; }
+  .session-name form { display:flex; flex-direction:column; max-height:calc(94dvh - 28px); gap:9px; }
+  .session-name-description { min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .session-name label, .session-name footer { flex:none; }
+  .session-name h2 { font-size:1.125em; }
+  .session-name p { margin:4px 0; font-size:.875em; }
+  .session-name label span {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  .session-name input { margin-top:0; min-height:48px; }
+}
+@media (max-height:200px) and (min-width:481px) {
+  dialog.session-name { width:min(650px,97vw); padding:8px; }
+  .session-name form { max-height:none; display:grid; grid-template-columns:minmax(100px,1fr) auto; gap:8px; align-items:center; }
+  .session-name label { grid-row:1; grid-column:1; min-width:0; }
+  .session-name footer { grid-row:1; grid-column:2; }
+  .session-name-description { grid-column:1/-1; }
+  .session-name [role=alert]:empty { display:none; }
+}

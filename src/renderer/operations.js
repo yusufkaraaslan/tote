@@ -71,6 +71,7 @@
   }
   function update() {
     data = model.index([...records.values()]);
+    window.Tasks?.update(data);
     const count = data.waiting.length + data.review.length;
     const badge = $('#needs-count');
     badge.textContent = count ? String(count) : data.offline.length ? '!' : '';
@@ -93,6 +94,10 @@
       schedule(!panel.hidden ? 2300 : document.hidden ? 12000 : 5000);
     });
     return running;
+  }
+  async function fresh() {
+    if (running) await running;
+    await refresh();
   }
   function start() {
     if (started) return;
@@ -191,6 +196,7 @@
       load:request, notify:text => toast(text,'error'),
       openFile:async path => {
         if (!current()) throw Error('Workspace changed. Select the file again.');
+        document.querySelector('dialog.task-board[open]')?.close();
         if (!panel.hidden) close(false);
         await openDoc(path,{newPane:true});
       },
@@ -218,6 +224,13 @@
     button.append(info,status,el('time','',model.age(row.when)),el('span','ops-arrow','→'));
     node.append(button);
     const actions = el('div','ops-row-actions');
+    const assigned = data.tasks.filter(t=>t.device.key===row.device.key && t.agent?.runId===row.runId && !window.ToteTasks.closed(t));
+    if (row.device.online && assigned.length && window.Tasks) {
+      const work = assigned.sort(window.ToteTasks.sort)[0];
+      const currentTask = action(work.title,'ops-assigned',()=>window.Tasks.open(work));
+      currentTask.title = 'Open task · '+work.title;
+      actions.append(currentTask);
+    }
     if (row.device.online && !row.device.data?.readOnly && row.review)
       actions.append(action('Changes','ops-done ops-changes',()=>review(row)));
     if (row.device.online && row.attention && !row.readOnly) {
@@ -244,7 +257,7 @@
       b.querySelector('span').textContent = counts[b.dataset.filter];
     }
     const matches = model.search(filter === 'all' ? data.rows : filter === 'waiting' ? data.waiting : data.review, search.value);
-    const next = JSON.stringify([filter,data.devices.map(d => [d.name,d.online,d.data?.version]),
+    const next = JSON.stringify([filter,data.tasks.map(t=>[t.device.key,t.revision]),data.devices.map(d => [d.name,d.online,d.data?.version]),
       matches.map(row => [row.token,row.title,row.readOnly,row.workspace,row.state,model.describe(row),row.notice,model.age(row.when)])]);
     if (signature === next) return;
     signature = next;
@@ -304,6 +317,6 @@
   });
   tote.onDeviceBack?.(({key}) => { connections.set(key,Symbol()); schedule(100); });
   window.addEventListener('focus', () => { if (started) schedule(150); });
-  window.AgentCenter = {start,open,close,refresh,reveal,settings,termMenu,navigate,change,review,get data(){return data;}};
+  window.AgentCenter = {start,open,close,refresh,fresh,reveal,settings,termMenu,navigate,change,review,get data(){return data;}};
   if (state.sliceLoaded) start();
 })();

@@ -15,6 +15,9 @@ import { Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative,
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
+import TaskBoard from '../../src/shared/taskBoard.js';
+import TaskModel from '../../src/shared/tasks.js';
+import Activity from '../../src/shared/inbox.js';
 import Finder from '../../src/shared/finder.js';
 import Search from '../../src/shared/search.js';
 import Clipboard from '../../src/renderer/termclipboard.js';
@@ -157,7 +160,7 @@ function controls() {
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
   renderNavigation();
   $('find').disabled = !ready || busy || (restricted && (pane?.kind !== 'term' || !term));
-  $('changes').disabled = !ready || busy || restricted;
+  $('tasks').disabled = $('changes').disabled = !ready || busy || restricted;
   $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
     $(id).hidden = restricted || pane?.kind !== 'term';
@@ -226,7 +229,7 @@ function openDevice(device, intent = null) {
 function setRestricted(value) {
   restricted = value;
   $('workspace').classList.toggle('restricted',restricted);
-  for (const id of ['files','changes','fit','open-web','new-terminal']) $(id).hidden = restricted;
+  for (const id of ['files','changes','tasks','fit','open-web','new-terminal']) $(id).hidden = restricted;
 }
 async function connect() {
   if (!selectedDevice || paused) return;
@@ -722,7 +725,53 @@ const fileTransfers = FileTransfer.actions({
   },
 });
 const fileBrowser = createFileBrowser(fileTransfers);
-let review, finder;
+let review, finder, taskBoard;
+function openTasks(initial) {
+  if (taskBoard?.dialog.open) return taskBoard.launch(initial);
+  if (!ready || busy || restricted || !selectedDevice) return;
+  const key = selectedDevice.id;
+  const check = (k=key) => {
+    if (k !== key || !ready || restricted || busy || selectedDevice?.id !== key) throw Error('Reconnect to the selected computer before opening tasks.');
+    return client;
+  };
+  const rpc = async (k,method,args=[]) => {
+    const c = check(k);
+    const result = await c.call(method,args);
+    if (check(k) !== c) throw Error('Connection changed. Check the task and terminal.');
+    return result;
+  };
+  taskBoard = TaskBoard.show({
+    initial,where:{key,wsId},model:TaskModel,search:Search,
+    load:async()=> {
+      const data = await Activity.read(()=>rpc(key,'ops:snapshot'),()=>Promise.all([rpc(key,'workspaces:list'),rpc(key,'pty:list')]));
+      return Activity.index([{key,name:selectedDevice.name,online:true,data}]);
+    },
+    call:(k,req)=>rpc(k,'ops:tasks',[req]),
+    openAgent:async row=>{
+      check(row.device.key);
+      if (row.wsId !== wsId || pane?.session?.runId !== row.runId || attached !== row.id) {
+        const live = await rpc(key,'pty:list');
+        if (!live.some(s=>s.id===row.id && s.wsId===row.wsId && s.runId===row.runId))
+          throw Error('This session has changed. Check the computer before continuing.');
+        inboxIntent = Activity.destination(row);
+        try { await changeSpace(row.wsId,true); }
+        finally { inboxIntent = null; }
+      }
+      check();
+      return pane?.session?.runId===row.runId && attached===row.id && row.wsId===wsId && !inputBlocked();
+    },
+    terminalContext:row=>term && attached===row.id && pane?.session?.runId===row.runId ? Clipboard.tail(term.buffer.active) : '',
+    review:async row=>{
+      check(row.device.key);
+      if (wsId !== row.wsId) await changeSpace(row.wsId,true);
+      check();
+      if (wsId !== row.wsId) throw Error('Workspace changed.');
+      $('changes').click();
+    },
+    copy:navigator.clipboard?.writeText && (text=>navigator.clipboard.writeText(text)),
+  });
+}
+$('tasks').onclick = () => openTasks();
 $('find').onclick = () => {
   const c = client, space = wsId, current = pane?.kind === 'term' && term;
   const check = () => {
@@ -755,7 +804,16 @@ $('changes').onclick = () => {
       check();
       return result;
     },
-    openFile:async path => {check(); await showPane({id:'_files',kind:'doc',path,title:path});},
+    openFile:async path => {
+      check();
+      if (taskBoard?.dialog.open) taskBoard.dialog.close();
+      await showPane({id:'_files',kind:'doc',path,title:path});
+    },
+    handoff:snippet=>{
+      check();
+      const source = snippet.scope+' · '+snippet.path;
+      openTasks({create:{key:selectedDevice.id,wsId:space,source,context:source+'\n'+snippet.text}});
+    },
     notify,
   });
 };
@@ -1051,6 +1109,7 @@ async function init() {
   await App.addListener('backButton', () => {
     if (finder?.dialog.open) finder.dialog.close();
     else if (review?.dialog.open) review.back();
+    else if (taskBoard?.dialog.open) taskBoard.back();
     else if ($('drafts-dialog').open) $('drafts-dialog').close();
     else if ($('updates-dialog').open) $('updates-dialog').close();
     else if ($('diagnostics-dialog').open) $('diagnostics-dialog').close();

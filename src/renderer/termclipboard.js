@@ -35,7 +35,15 @@
     };
     return { copy, paste, key };
   }
-  const api = { create, bufferText };
+  function tail(buffer) {
+    const lines = [];
+    for (let i = buffer.length - 1; i >= 0 && lines.length < 5 && i >= buffer.length - 40; i--) {
+      const line = buffer.getLine(i)?.translateToString(true);
+      if (line) lines.unshift(line);
+    }
+    return lines.join('\n').slice(-1600);
+  }
+  const api = { create, bufferText, tail };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TermClipboard = api;
 })(typeof window === 'object' ? window : globalThis);

@@ -10,7 +10,7 @@ await build({entryPoints:['src/app.js'],bundle:true,outfile:join(dir,'app.js'),f
   b.onResolve({filter:/^@capacitor\/app$/},()=>({path:'app',namespace:'fake'}));
   b.onLoad({filter:/.*/,namespace:'fake'},()=>({contents:'export const App={addListener:async(name,fn)=>{window[name]=fn},exitApp:async()=>{}};'}));
 }}]});
-for(const [from,to] of [['../src/shared/finder.css','finder.css'],['../src/shared/review.css','review.css'],['../src/renderer/remoteWeb.css','remoteWeb.css'],['src/index.html','index.html'],['src/styles.css','styles.css'],['node_modules/@xterm/xterm/css/xterm.css','xterm.css']])await copyFile(from,join(dir,to));
+for(const [from,to] of [['../src/shared/taskBoard.css','taskBoard.css'],['../src/shared/finder.css','finder.css'],['../src/shared/review.css','review.css'],['../src/renderer/remoteWeb.css','remoteWeb.css'],['src/index.html','index.html'],['src/styles.css','styles.css'],['node_modules/@xterm/xterm/css/xterm.css','xterm.css']])await copyFile(from,join(dir,to));
 const env={...process.env,TOTE_UI_DIR:dir};delete env.ELECTRON_RUN_AS_NODE;
 const child=spawn('../node_modules/.bin/electron',['tests/ui.cjs'],{stdio:'inherit',env});
 child.on('exit',code=>process.exit(code??1));

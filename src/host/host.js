@@ -16,6 +16,7 @@ const { Sessions } = require('./sessions');
 const Documents = require('./documents');
 const Signals = require('./signals');
 const {Operations} = require('./operations');
+const {Tasks,scope,knownProfile} = require('./tasks');
 const { WebPanes } = require('./webPanes');
 const { Views } = require('./views');
 const { shellCommand } = require('../main/ptyManager');
@@ -53,6 +54,7 @@ class Host {
       if (v) v.send(ev, payload);
     });
     this.operations = new Operations(this);
+    this.tasks = new Tasks(this);
     this.search = new (require('./search').WorkspaceSearch)();
     this.methods = methods(this);
     this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
@@ -73,6 +75,7 @@ class Host {
   removeViewer(id) {
     this.fileTransfers.drop(id);
     this.search.cancel(id);
+    this.tasks.cancel(id);
     this.webPanes.remove(id);
     this.sessions.detachAll(id);
     this.viewers.delete(id);
@@ -458,6 +461,7 @@ function methods(host) {
         run = host.sessions.spawn({
           sid, signals,
           meta:{kind:'agent', wsId:space.id, title:profile.name, profileId:profile.id, signalsUnavailable,
+            taskInput:knownProfile(profile), taskScope:scope(space),
             cwd:conn ? conn.root : cwd, host:conn ? conn.host : null},
           spec:{file,args,cwd,cols,rows,signalFile:signals?.file},
           viewerId:ctx.viewer.id,
@@ -466,6 +470,7 @@ function methods(host) {
       return { id: sid, runId:run.runId, sizeSync: true, accessControl: true, workspace: space.name, cwd: conn ? conn.root : cwd, host: conn ? conn.host : null };
     },
     'ops:snapshot': ctx => host.operations.snapshot(ctx),
+    'ops:tasks': (ctx, request) => host.tasks.call(ctx,request),
     'ops:action': (ctx, request) => host.operations.action(ctx,request),
     'pty:submit': (ctx, request) => host.sessions.submit(request,ctx.viewer.id),
     'pty:list': () => host.sessions.list(),

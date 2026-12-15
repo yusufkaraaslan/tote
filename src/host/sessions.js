@@ -71,7 +71,7 @@ class Sessions {
       pending: new Map(),    // viewerId -> token, cancels stale attach callbacks
       sizeOwner: viewerId || null,
       observers: new Set(),
-      controlEpoch: 0,
+      controlEpoch: 0, inputEpoch: 0,
     };
     this.map.set(sid, s);
     try {
@@ -232,6 +232,7 @@ class Sessions {
         try {
           check();
           beforeWrite?.(s);
+          s.inputEpoch++;
           if (this.ptys.write(s.ptyId,data) === false) throw Error('Terminal exited before the message was sent.');
           if (s.meta.attention) s.meta.attention.sentAt = Date.now();
           resolve({accepted:true,inputId});
@@ -250,7 +251,10 @@ class Sessions {
     // can be drawn for the previous viewer's width.
     return new Promise((resolve, reject) => s.mirror.write('', () => {
       if (s.observers.has(viewerId)) return reject(Error('Terminal is read-only. Take control first.'));
-      if (this.map.get(sid) === s && s.ptyId !== null) this.ptys.write(s.ptyId, data);
+      if (this.map.get(sid) === s && s.ptyId !== null) {
+        s.inputEpoch++;
+        this.ptys.write(s.ptyId, data);
+      }
       resolve();
     }));
   }

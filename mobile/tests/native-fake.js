@@ -2,6 +2,7 @@ import { version } from '../package.json';
 const updateVersion = `${Number(version.split('.')[0])+1}.0.0`;
 const calls = window.testCalls = [];
 const state = window.testState = {ws:'work',activeSocket:null,speech:null,keyboards:0};
+const tasks=[];
 const sessions=[{id:'s1',runId:'run-s1',kind:'agent',confirmedInput:true,attention:{id:'question-a',kind:'reply'},accessControl:true,wsId:'work',title:'Codex',alive:true,cols:100,rows:83},{id:'s2',wsId:'work',title:'Claude',alive:true,cols:80,rows:24}];
 const views={work:{activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'s1'}},{id:'review',name:'Review',tree:{type:'leaf',kind:'term',id:'l2',ref:'s2'}}]}};
 views.second={activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'previous-server-session'}}]};
@@ -52,6 +53,22 @@ export function socketFactory(url){
         const {id,cols,rows}=m.a[0];
         Object.assign(sessions.find(s=>s.id===id),{cols,rows});
         emit({t:'ev',e:'pty:data',p:{id,cols,rows,data:'',controlsSize:true}});
+        break;
+      }
+      case 'ops:snapshot':
+        r={version:1,tasks,spaces:[{id:'work',name:'Work'},{id:'second',name:'Second'}],
+          sessions:sessions.map(s=>({...s,taskInput:s.id==='s1'}))};break;
+      case 'ops:tasks': {
+        const req=m.a[0];
+        const task=tasks.find(t=>t.id===req.id);
+        if(req.op==='create'){
+          tasks.push({...req,revision:crypto.randomUUID(),status:'queued',createdAt:Date.now(),history:[],
+            agent:req.agent && {...req.agent,title:'Codex'}});
+          r={id:req.id};
+        } else if (req.op==='get') r=task;
+        else if (req.op==='workflows') r=[];
+        else if (req.op==='prepare') r={message:'Task: '+task.title,token:'check'};
+        else if (req.op==='send') {task.status='active';r={id:task.id,accepted:true};}
         break;
       }
       case 'ops:action': sessions[0].attention=m.a[0].type==='mark'?{id:'manual',kind:'review',manual:true}:null;r={ok:true};break;

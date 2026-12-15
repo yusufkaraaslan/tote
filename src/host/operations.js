@@ -4,7 +4,7 @@ const {randomUUID} = require('node:crypto');
 // workspace. Never put cwd, command lines, user input or output in the Inbox.
 class Operations {
   constructor(host) { this.host = host; }
-  snapshot(ctx) {
+  snapshot(ctx, preview=false) {
     const {workspace, sessions} = this.host;
     const spaces = workspace.list().map(({id,name}) => ({id,name}));
     const rows = sessions.list().filter(s => s.kind === 'agent').map(s => ({
@@ -12,14 +12,20 @@ class Operations {
       alive:s.alive, exitCode:s.exitCode, viewers:s.viewers, startedAt:s.startedAt, endedAt:s.endedAt,
       lastOutputAt:s.lastOutputAt, lastEventAt:s.lastEventAt, attention:s.attention,
       working:s.working, source:s.agentSource, signaling:s.signaling, signalsUnavailable:s.signalsUnavailable,
+      taskInput:!!s.taskInput && !ctx.viewer.readOnly,
       readOnly:!!ctx.viewer.readOnly || sessions.map.get(s.id).observers.has(ctx.viewer.id),
     }));
-    return {version:1, spaces, sessions:rows, readOnly:!!ctx.viewer.readOnly};
+    const result = {version:1, spaces, sessions:rows, readOnly:!!ctx.viewer.readOnly};
+    if (!preview && !ctx.viewer.readOnly && this.host.cfg.getTasks) {
+      try { result.tasks = this.host.tasks.snapshot(); }
+      catch { result.tasksUnavailable = true; }
+    }
+    return result;
   }
   // The phone may request a small foreground preview with its authenticated
   // probe. Never add task content, unreferenced workspaces or terminal text.
   preview(readOnly = false) {
-    const {spaces,sessions} = this.snapshot({viewer:{readOnly}});
+    const {spaces,sessions} = this.snapshot({viewer:{readOnly}},true);
     const names = new Map(spaces.map(w => [w.id,w.name]));
     const result = {version:1, spaces:[], sessions:[], readOnly, partial:false};
     const included = new Set();

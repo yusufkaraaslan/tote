@@ -124,6 +124,7 @@ contextBridge.exposeInMainWorld('tote', {
   opsSnapshot: key => ipcRenderer.invoke('ops:snapshot',key),
   opsNotify: (target, reason) => ipcRenderer.invoke('inbox:notify',target,reason),
   onInboxOpen: cb => ipcRenderer.on('inbox:open', (_e,target) => cb(target)),
+  opsTasks: (request,key) => ipcRenderer.invoke('ops:tasks',request,key),
   opsAction: (request,key) => ipcRenderer.invoke('ops:action',request,key),
   ptySubmit: (request,key) => ipcRenderer.invoke('pty:submit',request,key),
   ptyAvailable: () => ipcRenderer.invoke('pty:available'),

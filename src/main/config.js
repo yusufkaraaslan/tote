@@ -6,7 +6,7 @@ const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
-const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json'];
+const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -38,6 +38,7 @@ function validData(name, data) {
   if (!record(data)) return false;
   if (name === 'apps.json' || name === 'workspaces.json') return Array.isArray(data.list);
   if (name === 'update-schedule.json') return [6, 24].includes(data.intervalHours) && Number.isSafeInteger(data.lastCheckedAt) && data.lastCheckedAt >= 0;
+  if (name === 'tasks.json') return require('../host/taskData').valid(data);
   if (name === 'device-access.json') return require('../host/access').valid(data);
   if (name === 'views.json') return Object.values(data).every(record);
   return true;
@@ -106,6 +107,10 @@ class ConfigStore {
       backup.data.revision = randomUUID();
       backup.text = JSON.stringify(backup.data,null,2);
     }
+    if (name === 'tasks.json') {
+      require('../host/taskData').recover(backup.data);
+      backup.text = JSON.stringify(backup.data,null,2);
+    }
     replaceJson(file, backup.text, this.io);
     this.onRecovery({ file, backup: file + '.bak', preserved });
     return backup.data;
@@ -156,6 +161,9 @@ class ConfigStore {
 
   getApps() { return this.read('apps.json'); }
   saveApps(data) { this.write('apps.json', data); }
+
+  getTasks() { return this.read('tasks.json'); }
+  saveTasks(data) { this.write('tasks.json',data); }
 
   getAccess() { return this.read('device-access.json'); }
   saveAccess(data) { this.write('device-access.json',data); }

@@ -1,0 +1,220 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const {randomUUID} = require('node:crypto');
+const {ConfigStore} = require('../src/main/config');
+const {WorkspaceManager} = require('../src/main/workspace');
+const {Host} = require('../src/host/host');
+const {observe} = require('../src/host/signals');
+const {knownProfile} = require('../src/host/tasks');
+const Model = require('../src/shared/tasks');
+const Data = require('../src/host/taskData');
+
+async function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tote-queue-'));
+  const cfg = new ConfigStore({getPath:()=>dir},{onRecovery:()=>{}});
+  cfg.saveWorkspaces({active:'code',list:[{id:'code',path:dir,name:'Game'},{id:'site',path:dir,name:'Site'}]});
+  const workspace = new WorkspaceManager(cfg);
+  workspace.watchSpaces = async()=>{};
+  const writes = [], held = [];
+  const ptys = {launch:()=>randomUUID(),kill:()=>{},write(id,data) {
+    writes.push({id,data});
+    held.push(cfg.getTasks().tasks.find(t=>t.status==='sending')?.id);
+    return !ptys.fail;
+  }};
+  const host = new Host({cfg,workspace,ptys,platform:{}});
+  t.after(()=>{
+    host.sessions.killWhere(()=>true);
+    fs.rmSync(dir,{recursive:true,force:true});
+  });
+  for (const id of ['viewer','other','watch']) host.addViewer({id,send:()=>{},readOnly:id==='watch'});
+  const call = (request,viewer='viewer')=>host.call('ops:tasks',viewer,[request]);
+  const snapshot = (viewer='viewer') => host.call('ops:snapshot',viewer,[]);
+  const agent = await host.call('pty:spawn','viewer',[{profileId:'codex',sid:'same'}]);
+  const session = host.sessions.map.get(agent.id);
+  const output = data => new Promise(resolve=>session.mirror.write(data,resolve));
+  await output('\x1b[?2004h');
+  const create = (extra={})=>call({op:'create',id:randomUUID(),wsId:'code',agent,
+    title:'Recheck migration',body:'Run all checks.\nKeep old saves.',context:'Test 24 details.',...extra});
+  const get = id=>call({op:'get',id});
+  const op = (task,action,more={},viewer)=>call({op:action,id:task.id,revision:task.revision,...more},viewer);
+  return {host,cfg,call,agent,writes,session,create,snapshot,get,op,output,held,ptys};
+}
+
+test('saved plans stay private until explicitly opened and reviewed delivery is exactly once',async t=>{
+  const {host,call,create,snapshot,get,op,session,writes,held,cfg} = await fixture(t);
+  const {id} = await create();
+  const [row] = (await snapshot()).tasks;
+  assert.equal(row.id,id);
+  assert.equal(row.detached,false);
+  assert.equal(row.missing,false);
+  assert.equal(row.context,undefined);
+  assert.equal(row.body,undefined);
+  assert.equal((await snapshot('watch')).tasks,undefined);
+  assert.equal(host.operations.preview().tasks,undefined);
+  assert(!JSON.stringify(host.operations.preview()).includes(row.title));
+  await assert.rejects(call({op:'get',id},'watch'),/read-only/);
+  const task = await get(id);
+  const preview = await op(task,'prepare');
+  assert.equal(preview.message,Model.prompt(task));
+  assert.equal(writes.length,0);
+  await assert.rejects(op(task,'send',preview,'other'),/terminal/);
+  await assert.rejects(op(task,'send',{...preview,message:'changed'}),/Preview/);
+  await assert.rejects(op(task,'send',preview),/Preview/);
+  const confirmed = await op(task,'prepare');
+  const both = await Promise.allSettled([op(task,'send',confirmed),op(task,'send',confirmed)]);
+  assert.equal(both.filter(x=>x.status==='fulfilled' && x.value.accepted).length,1);
+  assert.deepEqual(held,[task.id]);
+  assert.deepEqual(writes,[{id:session.ptyId,data:'\x1b[200~'+preview.message+'\x1b[201~\r'}]);
+  await assert.rejects(op(task,'send',confirmed),/another viewer/);
+  assert.equal((await get(id)).status,'active');
+  observe(session.meta,'review');
+  assert.equal(Model.stage((await snapshot()).tasks[0]),'review');
+  const active=await get(id);
+  await op(active,'review',{result:'Checks passed'});
+  assert.equal((await get(id)).status,'review');
+  await op(await get(id),'done',{result:'Manual check complete'});
+  assert.equal((await get(id)).status,'done');
+  assert.equal(writes.length,1);
+  const reopened = new ConfigStore({getPath:()=>path.dirname(cfg.getDir())});
+  assert.deepEqual(reopened.getTasks().tasks[0].history.map(h=>h.type),['created','prepared','sent','review','done']);
+  assert(!JSON.stringify(reopened.getTasks()).includes('200~'));
+});
+test('target, manual input, lifecycle, consent and revision races invalidate delivery',async t=>{
+  const {host,create,agent,get,op,session,output,writes,cfg} = await fixture(t);
+  const task = await get((await create()).id);
+  const send = preview=>op(task,'send',preview);
+  let preview = await op(task,'prepare');
+  await host.sessions.write(agent.id,'typing','viewer');
+  await assert.rejects(send(preview),/input changed/);
+  preview = await op(task,'prepare');
+  observe(session.meta,'permission');
+  await assert.rejects(send(preview),/previous turn/);
+  session.meta.attention = null;
+  await output('\x1b[?2004l');
+  await assert.rejects(op(task,'prepare'),/protected paste/);
+  await output('\x1b[?2004h');
+  preview = await op(task,'prepare');
+  session.observers.add('viewer');
+  await assert.rejects(send(preview),/read-only/);
+  session.observers.clear();
+  preview = await op(task,'prepare');
+  const sending = send(preview);
+  await op(task,'edit',{title:'Changed elsewhere',body:'new',agent},'other');
+  await assert.rejects(sending,/changed/);
+  const current = await get(task.id);
+  preview = await op(current,'prepare');
+  host.tasks.tickets.get('viewer').until = 1;
+  await assert.rejects(op(current,'send',preview),/Preview/);
+  preview = await op(current,'prepare');
+  const spaces = cfg.getWorkspaces();
+  spaces.list[0].rootVersion = randomUUID();
+  cfg.saveWorkspaces(spaces);
+  await assert.rejects(op(current,'send',preview),/workspace folder/);
+  assert.equal((await get(task.id)).missing,true);
+  assert.deepEqual(writes,[{id:session.ptyId,data:'typing'}]);
+});
+test('queue and workflow order requires an explicit review and respects its scheduled start',async t=>{
+  const {create,op,call,get,agent,snapshot,writes}=await fixture(t);
+  const definition={op:'workflow',title:'Check work',steps:[{title:'Build',body:'Run tests'},{title:'Review',body:'Check the evidence.'}]};
+  await call(definition);
+  const [workflow] = await call({op:'workflows'});
+  const dueAt = Date.now()+3600000;
+  await create({op:'queue',steps:workflow.steps,dueAt});
+  let [first,second] = (await snapshot()).tasks;
+  assert.equal(first.later,true);
+  assert.equal(second.waitingFor,'Build');
+  await assert.rejects(op(first,'prepare'),/later/);
+  await assert.rejects(op(second,'start'),/previous/);
+  await op(first,'edit',{title:first.title,agent,body:'now',dueAt:null});
+  first = await get(first.id);
+  await op(first,'start');
+  await assert.rejects(op(second,'prepare'),/previous/);
+  await op(await get(first.id),'done',{result:'All tests passed.'});
+  assert.equal((await get(second.id)).waitingFor,null);
+  assert.equal((await get(second.id)).context,'','previous results do not transfer automatically');
+  await assert.rejects(op(await get(first.id),'delete'),/next step/);
+  assert((await op(second,'prepare')).message.includes('Check the evidence.'));
+  await op(second,'cancel');
+  await op(await get(first.id),'delete');
+  await call({...workflow,op:'deleteWorkflow'});
+  assert.deepEqual(await call({op:'workflows'}),[]);
+  assert.deepEqual(writes,[]);
+});
+test('no input to a shell, nonstandard profile, changed run or malformed data',async t=>{
+  const {host,create,get,op,session,writes,cfg} = await fixture(t);
+  const shell = await host.call('pty:spawn','viewer',[{sid:'plain',profileId:'shell'}]);
+  assert(!knownProfile({id:'codex',command:'codex',args:['exec']}));
+  assert(!knownProfile({id:'codex',command:'sh'}));
+  await assert.rejects(create({agent:shell}),/shell/);
+  await assert.rejects(create({context:'\x1b[201~'}));
+  await assert.rejects(create({body:'\u009bDanger'}));
+  await assert.rejects(create({context:'x'.repeat(24001)}));
+  await assert.rejects(create({wsId:'site'}),/changed/);
+  const task = await get((await create()).id);
+  const preview = await op(task,'prepare');
+  session.meta.runId=randomUUID();
+  await assert.rejects(op(task,'send',preview),/changed/);
+  assert.equal((await get(task.id)).detached,true);
+  const data=cfg.getTasks();
+  assert(!Data.valid({...data,tasks:[{...data.tasks[0],agent:{runId:1}}]}));
+  assert.throws(()=>cfg.saveTasks({...data,tasks:[{...data.tasks[0],status:'auto'}]}));
+  assert.deepEqual(writes,[]);
+});
+test('failed storage prevents delivery, uncertain writes and backup recovery never resubmit',async t=>{
+  const {cfg,op,get,create,ptys,writes}=await fixture(t);
+  const task = await get((await create()).id);
+  const preview = await op(task,'prepare');
+  const save = cfg.saveTasks;
+  cfg.saveTasks=()=>{throw Error('disk full');};
+  await assert.rejects(op(task,'send',preview),/disk full/);
+  assert.deepEqual(writes,[]);
+  cfg.saveTasks=save;
+  ptys.fail = true;
+  await assert.rejects(op(task,'send',await op(task,'prepare')),/exited/);
+  assert.equal((await get(task.id)).status,'sending');
+  fs.writeFileSync(path.join(cfg.getDir(),'tasks.json'),'bad');
+  const after = await get(task.id);
+  assert.equal(after.status,'sending');
+  assert.equal(after.history.at(-1).type,'restored');
+  await assert.rejects(op(after,'prepare'));
+  assert.equal(writes.length,1);
+});
+
+test('a real PTY receives one protected message with its original line breaks', {skip:process.platform==='win32'},async t=>{
+  const {PtyManager} = require('../src/main/ptyManager');
+  const {scope} = require('../src/host/tasks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tote-task-pty-'));
+  const cfg = new ConfigStore({getPath:()=>dir});
+  cfg.saveWorkspaces({active:'code',list:[{id:'code',path:dir,name:'Project'}]});
+  const workspace = new WorkspaceManager(cfg);
+  workspace.watchSpaces = async()=>{};
+  const ptys = new PtyManager();
+  const host = new Host({cfg,workspace,ptys,platform:{}});
+  t.after(()=>{host.sessions.killWhere(()=>true);ptys.killAll();fs.rmSync(dir,{recursive:true,force:true});});
+  host.addViewer({id:'viewer',send:()=>{}});
+  const script = "process.stdin.setRawMode(true);let value='';process.stdin.on('data',b=>{value+=b;if(value.endsWith('\\r')){require('fs').writeFileSync('receipt',value);process.exit(0);}});process.stdout.write('\\x1b[?2004hReady');";
+  const agent = host.sessions.spawn({sid:'run',viewerId:'viewer',
+    meta:{wsId:'code',title:'Fixture',taskInput:true,taskScope:scope(workspace.space('code'))},
+    spec:{file:process.execPath,args:['-e',script],cwd:dir}});
+  const s = host.sessions.map.get(agent.id);
+  async function wait(check) {
+    for (let i=0;i<300;i++) {
+      if (check()) return;
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    assert.fail('Timed out waiting for real task terminal');
+  }
+  const run = req=>host.call('ops:tasks','viewer',[req]);
+  await wait(()=>s.mirror.modes.bracketedPasteMode);
+  const {id} = await run({op:'create',wsId:'code',id:randomUUID(),agent,
+    title:'Check the result',body:'One\nTwo',context:'A & B, not a command'});
+  const {revision} = await run({op:'get',id});
+  const ticket = await run({op:'prepare',id,revision});
+  assert.equal(fs.existsSync(path.join(dir,'receipt')),false);
+  await run({op:'send',id,revision,...ticket});
+  await wait(()=>!s.meta.alive);
+  assert.equal(s.meta.exitCode,0);
+  assert.equal(fs.readFileSync(path.join(dir,'receipt'),'utf8'),'\x1b[200~'+ticket.message+'\x1b[201~\r');
+  assert.equal((await run({op:'get',id})).status,'active','exit alone never completes a task');
+});

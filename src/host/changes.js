@@ -2,7 +2,6 @@
 // reads blobs. In particular, never run a project's clean filters, diff
 // drivers, hooks, credential helpers, or a network fetch to display a diff.
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
@@ -29,10 +28,12 @@ async function git(root,argv,maxBuffer=14*1024*1024) {
     }
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)));
+  // Git for Windows recognizes /dev/null itself. The Windows device path
+  // returned by Node's os.devNull is rejected as an invalid Git config.
   Object.assign(env,{LC_ALL:'C',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
-    GIT_ALLOW_PROTOCOL:'',GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_REPLACE_OBJECTS:'1'});
+    GIT_ALLOW_PROTOCOL:'',GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_NO_REPLACE_OBJECTS:'1'});
   try {
-    const args = ['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath='+os.devNull,
+    const args = ['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null',
       '-c','core.untrackedCache=false',...argv];
     return (await run('git',args,{cwd:root.local,env,timeout:12000,windowsHide:true,encoding:'buffer',maxBuffer})).stdout;
   } catch (e) {

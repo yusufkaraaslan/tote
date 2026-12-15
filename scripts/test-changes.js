@@ -16,7 +16,7 @@ function fixture(t) {
   const ws = new WorkspaceManager(cfg).scoped('code');
   const git = (...args)=>execFileSync('git',[
     '-c','user.name=Fixture','-c','user.email=fixture@example.org','-c','core.autocrlf=false',...args,
-  ],{cwd:root,env:{...process.env,GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1'}});
+  ],{cwd:root,env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}});
   git('init','-q');
   const write = (name,value)=>fs.writeFileSync(path.join(folder,name),value);
   const list = ()=>changes(ws,{wsId:'code',type:'list'});

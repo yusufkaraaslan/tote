@@ -169,9 +169,13 @@
       const token = ++loading;
       const current = await load();
       if (token!==loading) return;
+      const wasAvailable = !!devices().length;
       data = current;
       if (!dialog.open) throw Error('Tasks closed.');
-      draw();
+      // A reconnected host can make a queue available again. Keep the
+      // editor and any delivery review exactly as the person left them.
+      if (view === 'list' && !busy && !dirty && !confirming && wasAvailable !== !!devices().length) overview();
+      else draw();
     }
     function draw() {
       if (!data) return;

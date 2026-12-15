@@ -1,7 +1,7 @@
 {
   "name": "tote",
   "productName": "Tote",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Manage AI agents, direct work across computers and review results in one workspace.",
   "homepage": "https://github.com/yusufkaraaslan/tote",
   "main": "src/main/main.js",
@@ -13,7 +13,7 @@
   "scripts": {
     "postinstall": "node scripts/copy-vendor.js",
     "start": "electron .",
-    "test": "npm run release:check && node scripts/test-build-globs.js && node --test scripts/test-build-archive.js scripts/test-vault.js scripts/test-tasks.js scripts/test-search.js scripts/test-changes.js scripts/test-guest-policy.js scripts/test-access.js scripts/test-signals.js scripts/test-document-save.js scripts/test-session-discovery.js scripts/test-local-services.js scripts/test-pty-environment.js scripts/test-config.js scripts/test-views.js scripts/test-transport.js scripts/test-diagnostics.js scripts/test-updates.js scripts/test-self-update.js scripts/test-dependency-health.js scripts/test-background-host.js scripts/test-release-preflight.js scripts/test-android-release-policy.js && node scripts/test-layout.js && node scripts/test-scratch.js && node scripts/test-doc.js && node scripts/test-npmfix.js && node scripts/test-remote.js && node scripts/test-watch.js && node scripts/test-devices.js && node scripts/test-clipboard.js && node scripts/test-sidebar.js && node --test mobile/tests/*.test.mjs",
+    "test": "npm run release:check && node scripts/test-build-globs.js && node --test scripts/test-continuity.js scripts/test-build-archive.js scripts/test-vault.js scripts/test-tasks.js scripts/test-search.js scripts/test-changes.js scripts/test-guest-policy.js scripts/test-access.js scripts/test-signals.js scripts/test-document-save.js scripts/test-session-discovery.js scripts/test-local-services.js scripts/test-pty-environment.js scripts/test-config.js scripts/test-views.js scripts/test-transport.js scripts/test-diagnostics.js scripts/test-updates.js scripts/test-self-update.js scripts/test-dependency-health.js scripts/test-background-host.js scripts/test-release-preflight.js scripts/test-android-release-policy.js && node scripts/test-layout.js && node scripts/test-scratch.js && node scripts/test-doc.js && node scripts/test-npmfix.js && node scripts/test-remote.js && node scripts/test-watch.js && node scripts/test-devices.js && node scripts/test-clipboard.js && node scripts/test-sidebar.js && node --test mobile/tests/*.test.mjs",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:linux": "electron-builder --linux",
@@ -39,6 +39,7 @@
     "test:provider-ui": "electron scripts/test-provider-ui.js",
     "test:operations-ui": "electron scripts/test-operations-ui.js",
     "test:safety-ui": "node scripts/test-safety-ui.js",
+    "test:continuity-ui": "node scripts/test-continuity-ui.js",
     "test:background-ui": "node scripts/test-background-ui.js",
     "host": "node src/host/daemon.js"
   },

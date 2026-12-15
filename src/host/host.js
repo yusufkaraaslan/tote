@@ -12,7 +12,9 @@ const {Downloads} = require('./downloads');
 const path = require('path');
 const { execSync } = require('child_process');
 const Diagnostics = require('../shared/diagnostics');
-const { Sessions } = require('./sessions');
+const { Sessions, SID } = require('./sessions');
+const {Continuity} = require('./continuity');
+const SessionData = require('./sessionData');
 const Documents = require('./documents');
 const Signals = require('./signals');
 const {Operations} = require('./operations');
@@ -52,6 +54,8 @@ class Host {
       const v = this.viewers.get(viewerId);
       if (v) v.send(ev, payload);
     });
+    this.continuity = new Continuity(this);
+    this.sessions.continuity = this.continuity;
     this.operations = new Operations(this);
     this.tasks = new Tasks(this);
     this.search = new (require('./search').WorkspaceSearch)();
@@ -165,6 +169,7 @@ class Host {
     const connection = this.workspace.conns.get(id);
     if (discard) this.workspace.discardTemp(id);
     else this.workspace.remove(id);
+    this.continuity.forgetWhere(r => r.wsId === id);
     this.sessions.killWhere(s => s.wsId === id);
     if (connection) {
       this.workspace.conns.delete(id);
@@ -179,6 +184,50 @@ class Host {
   authUrl(url, owner) {
     const v = owner && this.viewers.get(owner.viewerId);
     if (v) { try { v.send('remote:auth', { id: owner.wsId, url }); } catch {} }
+  }
+
+  // Only the reviewed recovery method can select a prior run. Never
+  // accept a workspace, commands or continuation flags from pty:spawn.
+  async startAgent(ctx, {sid, profileId, cols, rows}, previous) {
+    const {cfg,workspace:W} = this;
+    if (typeof sid !== 'string' || !SID.test(sid)) throw Error('Invalid session id.');
+    if ((cols != null && !SessionData.size(cols)) || (rows != null && !SessionData.size(rows)))
+      throw Error('Invalid terminal dimensions.');
+    const profile = cfg.getCliProfiles().find(p => p.id === profileId);
+    if (!profile) throw Error('Unknown CLI profile: ' + profileId);
+    const wsId = previous ? previous.row.wsId : ctx.wsId;
+    const V = W.scoped(wsId);
+    const space = V.active();
+    if (space.id !== wsId) throw Error('Workspace unavailable.');
+    const conn = W.isRemote(space) ? W.conn(space) : null;
+    if (conn && conn.state !== 'up' && !(await conn.silentConnect()))
+      throw Error(`${conn.host}: ${conn.message} — use the connect button in the files pane`);
+    const cwd = V.localCwd();
+    if (scope(W.space(space.id)) !== scope(space))
+      throw Error('The workspace changed. Check the folder and start the terminal again.');
+    if (previous) previous.row = previous.check();
+    const extra = previous ? SessionData.parameters(profileId,previous.action,previous.row.chat) : [];
+    let signals, signalsUnavailable = false;
+    try { signals = Signals.prepare(profile,cfg.getSettings(),conn,extra); }
+    catch { signalsUnavailable = true; }
+    let run;
+    try {
+      const command = signals?.profile || {...profile,args:[...(profile.args || []),...extra]};
+      run = this.continuity.launch({sid,profile,space,cols,rows,signals,command},previous,
+        ({runId,identity,command,title}) => {
+          const {file,args} = shellCommand(command,conn);
+          return this.sessions.spawn({
+            sid,runId,signals,identity,
+            meta:{kind:'agent',wsId:space.id,title:title || profile.name,profileTitle:profile.name,
+              profileId:profile.id,signalsUnavailable,taskInput:knownProfile(profile),taskScope:scope(space),
+              cwd:conn ? conn.root : cwd,host:conn ? conn.host : null},
+            spec:{file,args,cwd,cols,rows,signalFile:signals?.file},
+            viewerId:previous ? null : ctx.viewer.id,
+          });
+        });
+    } catch (error) { signals?.close(); throw error; }
+    return {id:sid,runId:run.runId,sizeSync:true,accessControl:true,
+      workspace:space.name,cwd:conn ? conn.root : cwd,host:conn ? conn.host : null};
   }
 
   /* ----- remote connect sessions -----
@@ -408,38 +457,8 @@ function methods(host) {
 
     /* ----- terminals ----- */
     'pty:available': () => host.ptys.available(),
-    'pty:spawn': async (ctx, { sid, profileId, cols, rows }) => {
-      const profile = cfg.getCliProfiles().find((p) => p.id === profileId);
-      if (!profile) throw new Error('Unknown CLI profile: ' + profileId);
-      const V = host.ws(ctx);
-      const space = V.active();
-      const conn = W.isRemote(space) ? W.conn(space) : null;
-      // Try to heal silently first: after a sleep the master is usually just
-      // gone, and rebuilding it needs no human at all. Only send the user to
-      // the connect pane when it genuinely needs one.
-      if (conn && conn.state !== 'up' && !(await conn.silentConnect())) {
-        throw new Error(`${conn.host}: ${conn.message} — use the connect button in the files pane`);
-      }
-      const cwd = V.localCwd();
-      if (W.space(space.id)?.path !== space.path || W.space(space.id)?.rootVersion !== space.rootVersion)
-        throw Error('The workspace changed. Check the folder and start the terminal again.');
-      let signals, signalsUnavailable = false;
-      try { signals = Signals.prepare(profile, cfg.getSettings(), conn); }
-      catch { signalsUnavailable = true; }
-      let run;
-      try {
-        const {file,args} = shellCommand(signals?.profile || profile, conn);
-        run = host.sessions.spawn({
-          sid, signals,
-          meta:{kind:'agent', wsId:space.id, title:profile.name, profileId:profile.id, signalsUnavailable,
-            taskInput:knownProfile(profile), taskScope:scope(space),
-            cwd:conn ? conn.root : cwd, host:conn ? conn.host : null},
-          spec:{file,args,cwd,cols,rows,signalFile:signals?.file},
-          viewerId:ctx.viewer.id,
-        });
-      } catch (error) { signals?.close(); throw error; }
-      return { id: sid, runId:run.runId, sizeSync: true, accessControl: true, workspace: space.name, cwd: conn ? conn.root : cwd, host: conn ? conn.host : null };
-    },
+    'pty:spawn': (ctx, options) => host.startAgent(ctx,options),
+    'ops:continuity': (ctx, request) => host.continuity.call(ctx,request),
     'ops:snapshot': ctx => host.operations.snapshot(ctx),
     'ops:tasks': (ctx, request) => host.tasks.call(ctx,request),
     'ops:action': (ctx, request) => host.operations.action(ctx,request),

@@ -2,6 +2,8 @@
 
 Use **Inbox** to find the agent waiting for you. Use **Tasks** to decide what happens next. Open a terminal, document or **Changes** when you need to examine the work. The desktop and Android viewers can follow the same host session.
 
+Open [Sessions](sessions.md) to return to a running terminal or review interrupted work on the selected computer. A restarted agent gets a new run. A task assigned to the earlier run stays detached until you review and reassign it.
+
 For the 0.6.0 features, check **Settings → About → Background host** on each computer. An older host can continue running existing terminals during a viewer update. Give those terminals time to finish. Stopping the host ends its live sessions.
 
 ## A first project
@@ -96,12 +98,14 @@ Use **Ctrl/Cmd+Shift+K** for jump and file search, **Ctrl/Cmd+Shift+F** for term
 
 | Data | Location and access |
 |---|---|
-| Session names and attention | Live host session metadata. Names are visible to people with access to terminal output. Ending the host ends the sessions. |
+| Session names and attention | Live metadata visible to people with access to terminal output. Attention ends with the run. The recovery index can retain a copy of a session name. |
+| Terminal recovery | The selected host’s `config/session-recovery.json` stores bounded metadata including names and linked conversation IDs. Full-access viewers can review entries. Turn this off on the host under **Settings → Recovery**. |
+| Desktop startup | `config/desktop-session.json` stores per-window placement, workspace and selection, plus optional supported web conversation paths. This file stays on the viewer. |
 | Task details, selected context, results, history and workflow templates | The selected computer’s `config/tasks.json` and its previous distinct backup. These are ordinary JSON files. Keep secrets out. Full-access viewers can read them. The host holds up to 500 tasks and 50 workflows within 4 MiB. Delete closed work you no longer need. |
 | Unsaved desktop documents | In memory by default. **Settings → Recovery → Protect unsaved documents** keeps optional encrypted copies on this viewer, including for remote documents. A secure OS keyring is required. Allow up to 32 drafts, 1 MiB per document and a 12 MiB encoded storage limit. Compare the saved file before restoring. |
 | Android terminal drafts | In memory by default. **Drafts → Keep terminal drafts for 24 hours** uses protected storage on this phone. A limit of 64 drafts and 1 MiB total applies. Review and restore deliberately. Copy or discard a previous session’s draft separately. |
 | Browser messages | Web page fields are outside Tote’s draft recovery. Review any unsent text before closing or updating. |
 
-Recovery copies expire after 24 hours from an edit. The first copy needs a short pause in typing. A sudden interruption can still lose the latest keystrokes. Disabling recovery deletes the protected copies. Keep regular backups of your project files.
+Encrypted document and Android draft copies expire after 24 hours from an edit. The first copy needs a short pause in typing. A sudden interruption can still lose the latest keystrokes. Disabling recovery deletes the protected copies. Keep regular backups of your project files.
 
 On a shared computer, **Settings → Devices** controls access. The initial default grants **Full control** to your own Tailscale devices. To approve them individually, change the default to **Blocked** and set a rule for each device. **Terminals only** still exposes terminal history. Use it only on devices you trust with that information. [Connection and access setup](../README.md#tailscale-setup) · [Android viewer](../mobile/README.md) · [Updates](self-updates.md)

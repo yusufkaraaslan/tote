@@ -672,6 +672,7 @@ function layoutSync(key = state.deviceKey) {
     onChange: views => {
       const S = sliceFor(key);
       if (!S) return;
+      window.SessionContinuity?.keepSelection(S,views);
       S.views = views;
       if (S === state && S.sliceLoaded) reconcileViews(key);
     },
@@ -680,6 +681,7 @@ function layoutSync(key = state.deviceKey) {
   return layoutSyncs.get(key);
 }
 function saveViews() {
+  window.SessionContinuity?.remember();
   if (state.device?.readOnly) return;
   // Capture edits and their device NOW, never from the state selected when a
   // timer fires. Each device's controller serializes its own saves and reads.
@@ -798,7 +800,7 @@ function ensureWebview(tab, provider, container) {
   const wv = document.createElement('webview');
   wv.className = 'provider-view';
   wv.setAttribute('partition', `persist:tote-${provider.id}`);
-  if (!provider.local) wv.setAttribute('src', provider.url);
+  if (!provider.local) wv.setAttribute('src', window.SessionContinuity?.web(wsId,tab) || provider.url);
   wv.setAttribute('allowpopups', '');
   wv.addEventListener('dom-ready', () => {
     tote.registerWebPane?.({ wsId, tabId: tab.id, providerId: provider.id, wcId: wv.getWebContentsId() }).catch(() => {});
@@ -1846,7 +1848,7 @@ async function sendToTab(relPath) {
 
 const LOCAL = '';                    // this machine's slice key
 const SLICE = ['hostProviders', 'profiles', 'workspaces', 'treeData', 'treeWs', 'treeSel', 'views', 'tabs', 'activeTab', 'terms',
-               'sessions', 'cliAvail', 'docs', 'docOrder', 'remote', 'activeTermByWs', 'expanded',
+               'sessions', 'sessionsLoading', 'cliAvail', 'docs', 'docOrder', 'remote', 'activeTermByWs', 'expanded',
                'sliceLoaded', 'deviceDown', 'deviceDownReason', 'needsReattach'];
 state.deviceKey = LOCAL;
 state.slices = new Map();            // device key -> a stashed slice (never the current one)
@@ -1905,6 +1907,7 @@ async function loadHostState() {
   for (const w of state.workspaces.list.filter(isRemote)) {
     try { state.remote[w.id] = await tote.remoteState(w.id); } catch {}
   }
+  window.SessionContinuity?.restore();
   state.sliceLoaded = true;
   renderWorkspaceSwitcher();
   showWorkspaceViews();
@@ -1949,6 +1952,10 @@ async function reattachSlice() {
   const slice = sliceFor(key);
   if (!slice) return;
   for (const [sid, t] of slice.terms) {
+    if (!slice.sessions.has(sid) && key === state.deviceKey && window.SessionContinuity?.entry(sid,key)) {
+      forgetTermPane(sid);
+      continue;
+    }
     if (!slice.sessions.has(sid)) { t.alive = false; t.pane && t.pane.el.classList.add('dead'); continue; }
     attachTerm(t).catch(() => {});
   }
@@ -2701,12 +2708,20 @@ function adoptSession(meta) {
   return ctx.entry;
 }
 
+const sessionReads = new Map();
 async function refreshSessions(key = state.deviceKey) {
+  const ticket = {};
+  sessionReads.set(key,ticket);
+  const slice = sliceFor(key);
+  if (slice) slice.sessionsLoading = true;
   try {
-    const sessions = new Map((await tote.ptyList(key)).map((m) => [m.id, m]));
+    const [list] = await Promise.all([tote.ptyList(key),window.SessionContinuity?.refresh(key)]);
     const S = sliceFor(key);
-    if (S) S.sessions = sessions;
-  } catch {}
+    if (S && sessionReads.get(key) === ticket) S.sessions = new Map(list.map(m => [m.id,m]));
+  } catch {} finally {
+    const S = sliceFor(key);
+    if (S && sessionReads.get(key) === ticket) S.sessionsLoading = false;
+  }
 }
 
 async function spawnTerm(profile) {
@@ -2942,7 +2957,9 @@ function mountLeaf(lf) {
     let t = state.terms.get(lf.ref);
     if (!t) {
       const meta = state.sessions.get(lf.ref);
-      if (!meta || meta.wsId !== state.workspaces.active) return null;
+      if (!meta) return window.SessionContinuity?.placeholder(lf,key) || null;
+      if (meta.wsId !== state.workspaces.active) return null;
+      window.SessionContinuity?.clearPlaceholder(key);
       t = adoptSession(meta);
     }
     if (t.wsId !== state.workspaces.active) return null;
@@ -2970,6 +2987,7 @@ function applyTiles() {
   // The files dock alone is still a sidebar, never a full-window pane: it keeps
   // its dock width and the empty-group welcome takes the rest. Applied to the
   // rect, not the tree, so closing the last content pane lands here too.
+  window.SessionContinuity?.remember();
   const dockOnly = visible.tree?.type === 'leaf' && visible.tree.kind === 'files';
   if (dockOnly) S.zoom = null;
   if (S.zoom && !live.some((l) => l.id === S.zoom)) S.zoom = null;
@@ -3701,7 +3719,7 @@ function showSettingsSection(sec) {
   for (const x of document.querySelectorAll('#set-content .sec')) x.classList.toggle('active', x.dataset.sec === sec);
   if (sec === 'devices') { renderDevicesSection(); window.DevicePermissions?.refresh(); }
   if (sec === 'diagnostics') refreshDiagnostics();
-  if (sec === 'recovery') window.DocumentRecovery?.refresh();
+  if (sec === 'recovery') { window.DocumentRecovery?.refresh(); window.SessionContinuity?.settings(); }
   if (sec === 'about') {
     $('#set-version-notice').textContent = state.device?.versionNotice || '';
     refreshHostStatus();
@@ -4477,6 +4495,7 @@ async function reconcileViews(key) {
   for (const id of [...state.tabs.keys()]) {
     if (!tabs.has(id)) { destroyPaneEl(paneKey({ kind: 'web', ref: id }, key)); destroyTabWebview(id); }
   }
+  window.SessionContinuity?.cleanup(key,terms);
   for (const [sid] of [...state.terms]) {
     if (!terms.has(sid)) { tote.ptyDetach(sid); forgetTermPane(sid); }
   }
@@ -4527,6 +4546,7 @@ const viewerReady = (async function init() {
   state.providers = await tote.getProviders();
   state.apps = await tote.listApps();
   state.settings = await tote.getSettings();
+  await window.SessionContinuity?.boot();
   // A reload while showing another machine comes back up showing it: main
   // still routes this window there.
   state.device = await tote.deviceCurrent();
@@ -4535,6 +4555,7 @@ const viewerReady = (async function init() {
   renderDeviceChip();
   await loadHostState();
   window.AgentCenter?.start();
+  window.SessionContinuity?.ready();
   renderOfflineBanner();
   if (state.settings.setupDone === false) {
     wizStep = 0;

@@ -26,10 +26,11 @@ a desktop session supporting XDG autostart; a server administrator can instead
 supervise the foreground command below. Registration takes effect at next sign-in;
 it does not restart the current host. Turning it off removes only Tote's entry.
 
-Reboot, sign-out, host crash or explicit stop ends the running programs. The next
-host does not recreate shells from old terminal input. Saved panes can show a
-dead session; resume an agent using its own documented resume command. Unsaved
-desktop document buffers and provider-page drafts do not live in the host.
+Reboot, sign-out, host crash or explicit stop ends the running programs.
+The next host leaves interrupted sessions in **Sessions** for review. A supported
+agent can open the provider's saved conversation in a new PTY. Shells start
+fresh. No previous terminal input is replayed. Unsaved document buffers and
+provider-page drafts stay outside the host. See [session recovery](sessions.md).
 
 ## Runtime and updates
 

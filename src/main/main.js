@@ -8,7 +8,7 @@
 // views, terminals -- and serves VIEWERS. Every window is a viewer with its own
 // active space. This file is the viewer side: windows, web sessions, native
 // apps, the wizard, and the IPC routing in front of the host.
-const { app, BrowserWindow, ipcMain: electronIPC, dialog, shell, session, protocol, webContents, Menu, clipboard, powerMonitor } = require('electron');
+const { app, BrowserWindow, screen, ipcMain: electronIPC, dialog, shell, session, protocol, webContents, Menu, clipboard, powerMonitor } = require('electron');
 const policy = require('./guestPolicy');
 protocol.registerSchemesAsPrivileged([{scheme:'tote-preview',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 const livePreview = new (require('./livePreview').LivePreview)(session);
@@ -28,6 +28,8 @@ const { LocalHost } = require('./localHost');
 const hostStartup = require('./hostStartup');
 const sharedWeb = new (require('./sharedWeb').SharedWeb)();
 const { dshGuest, closeDshViews } = require('./dshViews');
+const {DesktopSession,fitBounds,restoreTarget} = require('./desktopSession');
+let desktop;
 let hostLaunch;
 let selfUpdater;
 let installingUpdate = false;
@@ -384,7 +386,9 @@ async function launchApp(entry, context) {
 // --- window ------------------------------------------------------------------------
 
 const closeGuard = require('./closeGuard').createCloseGuard({
-  quit:() => app.quit(),blocked:() => installingUpdate,onClosed:endDraftSession,
+  quit:() => { desktop?.flush(); app.quit(); },blocked:() => installingUpdate,
+  onRelease:() => desktop?.cancelQuit(),
+  onClosed:(id,clean,all) => { desktop?.closed(id,all); endDraftSession(id,clean); },
 });
 ipcMain.on('viewer:closeReply', closeGuard.reply);
 app.on('before-quit', closeGuard.beforeQuit);
@@ -392,14 +396,19 @@ app.on('before-quit', closeGuard.beforeQuit);
 // Every window is a viewer of the local host, with its own active space. More
 // than one is allowed (app:newWindow) -- which is also how the host/viewer
 // split is exercised on one machine before any network exists.
-async function createWindow(workspaceId) {
+async function openDesktop() {
+  return createWindow(undefined,desktop.plans());
+}
+
+async function createWindow(workspaceId,plan={}) {
   if (installingUpdate) throw Error("Wait for the update operation to finish.");
   const win = new BrowserWindow({
-    show: !workspaceId,
+    show: !workspaceId && !plan.window,
     width: 1480,
     height: 920,
-    minWidth: 1080,
-    minHeight: 660,
+    minWidth: Math.min(1080,screen.getPrimaryDisplay().workArea.width),
+    minHeight: Math.min(660,screen.getPrimaryDisplay().workArea.height),
+    ...fitBounds(plan.window?.bounds,[screen.getPrimaryDisplay(),...screen.getAllDisplays()].map(d => d.workArea)),
     backgroundColor: '#0b0e14',
     title: 'Tote',
     autoHideMenuBar: true,
@@ -422,6 +431,13 @@ async function createWindow(workspaceId) {
   });
   wc.on('did-attach-webview',(_event,guest)=>livePreview.attach(wc,guest));
   closeGuard.register(win);
+  desktop.register(win,plan);
+  if (plan.window) {
+    if (plan.window.maximized) win.maximize();
+    if (plan.window.fullScreen) win.setFullScreen(true);
+    if (plan.primary) win.show();
+    else win.showInactive();
+  }
   const recoveryId = wc.id;
   documentVault.register(recoveryId);
   wc.on('render-process-gone',()=>endDraftSession(recoveryId));
@@ -807,7 +823,12 @@ async function pushDownload(d, space, absFile, providerId) {
  * is retried with backoff for as long as the window lives, so a laptop that
  * slept comes back by itself. The renderer hears devices:lost / devices:back
  * and keeps the device's panes in between, under a banner. */
-function connectDevice(wc, d) {
+async function connectDevice(wc, d) {
+  if (d.connectedAt && d.stableId) {
+    const peer = restoreTarget(await TS.status(),d.stableId);
+    if (peer.address !== d.address) throw Error('The device address changed. Reopen it from Devices.');
+    if (d.gone || wc.isDestroyed()) throw Error('Viewer closed.');
+  }
   const output = d.output = new Map();
   d.client = new DeviceClient({
     address: d.address, port: d.port, device: selfNameCache || os.hostname(),
@@ -868,8 +889,8 @@ function scheduleRetry(wc, d) {
  * panes keep streaming, hidden, so coming back is instant. A device that is
  * down can still be switched to -- its panes come up under the offline banner
  * while the retry loop works. */
-ipcMain.handle('devices:view', async (e, target) => {
-  const wc = e.sender;
+ipcMain.handle('devices:view', (e,target) => viewDevice(e.sender,target));
+async function viewDevice(wc,target) {
   let w = viewing.get(wc.id);
   if (!w) { w = { current: null, devices: new Map() }; viewing.set(wc.id, w); }
   if (!target) { w.current = null; return null; }
@@ -880,6 +901,12 @@ ipcMain.handle('devices:view', async (e, target) => {
   if (!d) {
     d = { key, name: target.name || target.address, named: !!target.name, address: target.address, port,
           client: null, up: false, backoff: 0, retry: null, gone: false };
+    // Save a stable identity only when confirmed by this machine's own
+    // Tailscale status. A renderer-supplied name/address isn't an identity.
+    const peers = await TS.status().then(s => s.peers,() => []);
+    const peer = peers.find(p => p.ours && p.ip4 === d.address);
+    if (target.restoreId && (!peer?.id || target.restoreId !== peer.id)) throw Error('Device identity changed.');
+    d.stableId = peer?.id;
     await connectDevice(wc, d);          // a first connect that fails is just an error
     w.devices.set(key, d);
   } else if (!d.up) {
@@ -888,6 +915,53 @@ ipcMain.handle('devices:view', async (e, target) => {
   }
   w.current = key;
   return deviceInfo(d);
+}
+
+// A cold start only connects to the currently confirmed address of the
+// same owner's saved node. Missing devices stop on the workspace chooser.
+ipcMain.handle('desktop:session', async (e,request) => {
+  const wc = e.sender;
+  const v = desktop.viewers.get(wc.id);
+  if (!v) throw Error('Unknown desktop window.');
+  const {plan,value} = v;
+  switch (request?.type) {
+    case 'settings': return desktop.settings();
+    case 'preferences': return desktop.preferences(request);
+    case 'selection': return desktop.select(wc.id,request,deviceOf(wc));
+    case 'boot': return {mode:v.begun ? 'reload' : plan.mode || 'restore',
+      primary:!!plan.primary && !v.begun, count:plan.window ? 1 + (plan.extra || []).length : 0,
+      remote:!!value.device,wsId:value.wsId};
+    case 'begin': break;
+    default: throw Error('Unknown desktop action.');
+  }
+  if (v.starting) throw Error('Already opening this desktop.');
+  v.starting = true;
+  try {
+    const restore = request.choice === 'restore';
+    if (!v.begun && restore && plan.window) {
+      if (value.device) {
+        await viewDevice(wc,restoreTarget(await TS.status(),value.device));
+      }
+      const list = await route(e,'workspaces:list',[]);
+      if (!list.list.some(w => w.id === value.wsId)) throw Error('The saved workspace is no longer available.');
+      await route(e,'workspaces:setActive',[value.wsId]);
+    } else if (!v.begun && !restore) {
+      if (!['workspace','temp'].includes(request.choice)) throw Error('Choose a workspace.');
+      await viewDevice(wc,null);
+      if (request.choice === 'temp') await localCall(e,'workspaces:addTemp',await localCall(e,'workspaces:tempName'));
+      else await localCall(e,'workspaces:setActive',request.wsId);
+      Object.assign(value,{wsId:null,group:null,focus:null,chats:[],device:null});
+    }
+    if (!v.begun && restore && plan.extra?.length) {
+      const others = plan.extra.splice(0);
+      for (const extra of others) {
+        try { await createWindow(undefined,{window:extra}); }
+        catch (error) { dialog.showErrorBox('Tote could not open a saved window',error.message); }
+      }
+    }
+    v.begun = true;
+    return {wsId:value.wsId,group:value.group,focus:value.focus,links:desktop.links(v)};
+  } finally { v.starting = false; }
 });
 
 // Every machine this window holds a connection to, for the chip menu.
@@ -994,6 +1068,7 @@ ipcMain.handle('provider:registerPane', (e, pane) => {
   if (!provider) throw Error('Unknown web provider.');
   if (provider.local) sharedWeb.localOrigins.set(guest, new URL(provider.url).origin);
   sharedWeb.register(pane, guest);
+  desktop.observe(e.sender.id,guest,pane,provider);
 });
 
 const openingWebWindows = new Map();
@@ -1221,6 +1296,7 @@ ipcMain.handle('updates:setInterval', (_event, hours) => {
 ipcMain.handle('updates:download', () => selfUpdater.start());
 ipcMain.handle('updates:cancel', () => { selfUpdater.cancel(); return true; });
 async function reopenUpdatedDesktop(target) {
+  desktop?.flush();
   await require('./selfUpdate').relaunchAppImage(target, process.argv.slice(1));
   ptys?.killAll(); host?.close();
   app.releaseSingleInstanceLock();
@@ -1310,7 +1386,7 @@ if (!gotLock) {
     // is about to create it.
     const win = focusedWindow();
     if (!win) {
-      if (app.isReady() && host) createWindow().catch(error => dialog.showErrorBox('Tote could not open a viewer', error.message));
+      if (app.isReady() && host) openDesktop().catch(error => dialog.showErrorBox('Tote could not open a viewer', error.message));
       return;
     }
     if (win.isMinimized()) win.restore();
@@ -1354,6 +1430,9 @@ if (!gotLock) {
       if (await selfUpdater.installOnLaunch(reopenUpdatedDesktop)) return;
       if (!selfUpdater.automatic()) await selfUpdater.restore();
     } catch (error) { console.warn('Automatic desktop update:', error.message); }
+    desktop = new DesktopSession(configStore,(win,links) => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('desktop:chatLinks',links);
+    });
     ptys = new PtyManager(); // only short-lived setup/wizard PTYs belong to the UI
     hostLaunch = await require('./hostInstall').installRuntime({ dataDir: app.getPath('userData'), executable: process.execPath, appPath: app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '../..'), packaged: app.isPackaged });
     host = new LocalHost(app.getPath('userData'), hostLaunch);
@@ -1367,7 +1446,7 @@ if (!gotLock) {
     if (selfUpdater.automatic()) {
       updateSchedule = new (require('./updateSchedule').UpdateSchedule)(configStore, () => selfUpdater.checkAutomatically());
     }
-    await createWindow();
+    await openDesktop();
     if (app.isPackaged && [0, 1].includes(Updates.compare(app.getVersion(), status.version))) {
       try { hostStartup.refreshEnabled(startupOptions(), file => shell.readShortcutLink(file)); }
       catch (error) { console.warn('Host sign-in update:', error.message); }
@@ -1379,7 +1458,7 @@ if (!gotLock) {
     }
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow().catch(error => dialog.showErrorBox('Tote could not open a viewer', error.message));
+      if (BrowserWindow.getAllWindows().length === 0) openDesktop().catch(error => dialog.showErrorBox('Tote could not open a viewer', error.message));
     });
   }).catch(error => { dialog.showErrorBox('Tote could not connect to its background host', error.message); app.quit(); });
 

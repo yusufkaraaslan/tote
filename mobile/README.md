@@ -2,6 +2,11 @@
 
 A client-only Android app for Tote's existing device host. The phone never shares a device, starts a local shell, or owns workspace files. It connects to the desktop's v1 JSON WebSocket protocol over Tailscale.
 
+**⋮ → Sessions** opens the selected computer’s running, interrupted and finished
+terminals and shared web panes. You can review saved conversation IDs on the
+phone before resuming. Each new terminal runs on the computer. Android keeps
+its workspace, group and pane choices on the phone. [Recovery guide](../docs/sessions.md)
+
 ## Install and connect
 
 1. For a first install, choose the Android APK from the [latest stable release](https://github.com/yusufkaraaslan/tote/releases/latest). Android 13 or later is required. Android may ask for permission to install from the app opening the file. For an existing installation use **Updates** in Tote.

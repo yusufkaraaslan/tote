@@ -51,7 +51,7 @@ const codexLaunch = [
   'printf "%s\\n" unavailable >> "$sink" 2>/dev/null || :',
   'exec "$program" "$@"',
 ].join('\n');
-function prepare(profile, preferences, remote) {
+function prepare(profile, preferences, remote, launchArgs = []) {
   if (!preferences?.agentSignals || remote || process.platform === 'win32') return null;
   const source = path.basename(profile.command || '');
   if (!['claude','codex'].includes(source)) return null;
@@ -73,8 +73,8 @@ function prepare(profile, preferences, remote) {
     return {
       source, file, close,
       profile:source === 'claude'
-        ? {...profile,args:[...args,'--settings',JSON.stringify(settings(source))]}
-        : {...profile,command:'/bin/sh',args:['-c',codexLaunch,'tote-codex',profile.command,...args.filter(arg=>arg!=='--no-daemon')]},
+        ? {...profile,args:[...args,...launchArgs,'--settings',JSON.stringify(settings(source))]}
+        : {...profile,command:'/bin/sh',args:['-c',codexLaunch,'tote-codex',profile.command,...args.filter(arg=>arg!=='--no-daemon'),...launchArgs]},
       drain(meta) {
         if (fd === null) return;
         try {

@@ -17,7 +17,8 @@ import { createAlerts } from './alerts.js';
 import { Alerts, Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
-import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
+import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey, leaves } from './model.js';
+import SessionPanel from '../../src/shared/sessionPanel.js';
 import TaskBoard from '../../src/shared/taskBoard.js';
 import TaskModel from '../../src/shared/tasks.js';
 import Activity from '../../src/shared/inbox.js';
@@ -230,7 +231,7 @@ function controls() {
   } : null);
   renderNavigation();
   $('find').disabled = !ready || busy || (restricted && (pane?.kind !== 'term' || !term));
-  $('tasks').disabled = $('changes').disabled = !ready || busy || restricted;
+  $('sessions').disabled = $('tasks').disabled = $('changes').disabled = !ready || busy || restricted;
   $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
     $(id).hidden = restricted || pane?.kind !== 'term';
@@ -260,6 +261,9 @@ function renderDevices() {
   for (const d of devices) {
     const row = document.createElement('div'); row.className = 'device-row';
     const button = document.createElement('button'); button.className = 'connect'; button.textContent = d.name;
+    if (selection.lastDevice === d.id) {
+      const badge = document.createElement('span'); badge.className = 'resume-device'; badge.textContent = 'Continue'; button.append(badge);
+    }
     const sub = document.createElement('small'); sub.textContent = availability.get(d.id) || 'Remembered computer'; button.append(sub); button.onclick = () => openDevice(d);
     const remove = document.createElement('button'); remove.className = 'remove'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Remove ' + d.name);
     remove.onclick = async () => {
@@ -287,6 +291,7 @@ $('add-device').onsubmit = e => {
   } catch (e) { notify(e.message); }
 };
 function stopConnection() {
+  sessionPanel?.dialog.close();
   chrome.dismiss();
   resetReading();
   fileBrowser.close();
@@ -307,7 +312,7 @@ function openDevice(device, intent = null) {
 function setRestricted(value) {
   restricted = value;
   $('workspace').classList.toggle('restricted',restricted);
-  for (const id of ['files','changes','tasks','fit','open-web','new-terminal']) $(id).hidden = restricted;
+  for (const id of ['files','changes','tasks','sessions','fit','open-web','new-terminal']) $(id).hidden = restricted;
 }
 async function connect() {
   if (!selectedDevice || paused) return;
@@ -381,7 +386,7 @@ async function changeSpace(id, force = false) {
     const [nextViews, nextSessions] = await Promise.all([c.call('views:get'), c.call('pty:list')]);
     if (epoch !== connectionEpoch || token !== spaceEpoch) return;
     views = nextViews || {}; sessions = nextSessions || [];
-    wsId = id; selection[JSON.stringify([selectedDevice.id, 'space'])] = id; save('tote.selection', selection);
+    wsId = id; selection.lastDevice = selectedDevice.id; selection[JSON.stringify([selectedDevice.id, 'space'])] = id; save('tote.selection', selection);
     group = null; pane = null; await renderGroups(true);
   } finally { if (epoch === connectionEpoch && token === spaceEpoch) { busy = false; controls(); } }
 }
@@ -462,7 +467,19 @@ async function showPane(next) {
   if (old && c?.ready) await c.call('pty:detach', [{ id: old }]);
   if (token !== paneEpoch || c !== client) return;
   $('file-view').hidden = true; $('empty').hidden = true; $('terminal-scroll').hidden = true; $('composer').hidden = pane?.kind !== 'term'; $('keys').hidden = true; $('toggle-keys').setAttribute('aria-expanded','false');
-  if (!pane || pane.unavailable) { showEmpty(restricted ? 'Terminals only · No sessions in this workspace.' : pane ? 'This terminal is no longer available. Start a new terminal from ⋮.' : 'No panes in this group. Open Files or start a terminal from ⋮.'); return; }
+  if (!pane || pane.unavailable) {
+    showEmpty(restricted ? 'Terminals only · No sessions in this workspace.' : pane ?
+      'This terminal is no longer running. Review sessions on this computer or start a terminal from ⋮.' :
+      'No panes in this group. Open Files or start a terminal from ⋮.');
+    if (!restricted) {
+      const button = document.createElement('button');
+      button.textContent = 'Review sessions';
+      button.className = 'review-sessions';
+      button.onclick = () => openSessions(pane?.ref);
+      $('empty').append(button);
+    }
+    return;
+  }
   if (pane.kind === 'files' || pane.kind === 'doc') {
     return fileBrowser.open({client:c, key:selectionKey(), wsId, label:spaces.find(w => w.id === wsId)?.name || 'Workspace'},
       pane.kind === 'doc' ? pane.path : null);
@@ -905,7 +922,64 @@ const fileTransfers = FileTransfer.actions({
   },
 });
 const fileBrowser = createFileBrowser(fileTransfers);
-let review, finder, taskBoard;
+let review, finder, taskBoard, sessionPanel;
+function openSessions(initial) {
+  if (!ready || busy || restricted || !selectedDevice || sessionPanel?.dialog.open) return;
+  const c = client, key = selectedDevice.id, epoch = connectionEpoch;
+  const check = () => {
+    if (!ready || selectedDevice?.id !== key || busy || restricted || c !== client || epoch !== connectionEpoch)
+      throw Error('The connection changed. Reopen Sessions to check this computer.');
+  };
+  const rpc = async (method,args=[]) => {
+    check();
+    const result = await c.call(method,args);
+    check();
+    return result;
+  };
+  sessionPanel = SessionPanel.show({
+    name:selectedDevice.name,initial,
+    async load() {
+      const data = await rpc('ops:continuity',[{type:'list'}]).catch(() => null);
+      if (data?.version === 1 && Array.isArray(data.rows)) {
+        const web = spaces.flatMap(w => (views[w.id]?.tabs || []).map(t => ({id:t.id,wsId:w.id,
+          space:w.name,title:providerFor(t.providerId)?.name || 'Web tab',status:'web',actions:[]})));
+        return {...data,rows:SessionPanel.locate([...data.rows,...web],views,leaves)};
+      }
+      const list = await rpc('pty:list');
+      return {warning:'Live sessions only. Update this computer’s host after running work finishes.',
+        rows:list.filter(s => s.kind === 'agent').map(s => ({...s,actions:[],profile:s.profileTitle,
+          space:spaces.find(w => w.id === s.wsId)?.name,status:s.alive ? 'running' : 'ended'}))};
+    },
+    call:request => rpc('ops:continuity',[request]),
+    async changed() {
+      check();
+      clearTimeout(refreshTimer);
+      await refresh();
+    },
+    async open(row) {
+      if (row.status === 'web') {
+        check();
+        if (wsId !== row.wsId) await changeSpace(row.wsId,true);
+        check();
+        const matches = p => p.kind === 'web' && p.ref === row.id;
+        const target = groups.find(g => g.panes.some(matches));
+        if (wsId !== row.wsId || !target) throw Error('This web pane changed. Refresh Sessions.');
+        group = target;
+        await showPane(target.panes.find(matches));
+        return;
+      }
+      const list = await rpc('pty:list');
+      if (!list.some(s => s.id === row.id && s.wsId === row.wsId && s.runId === row.runId))
+        throw Error('Session changed. Refresh and check the computer.');
+      inboxIntent = {id:row.id,wsId:row.wsId,runId:row.runId};
+      try { await changeSpace(row.wsId,true); }
+      finally { if (client === c) inboxIntent = null; }
+      check();
+      if (pane?.session?.runId !== row.runId || attached !== row.id) throw Error('Check this terminal on the computer.');
+    },
+  });
+}
+$('sessions').onclick = () => openSessions();
 function openTasks(initial) {
   if (taskBoard?.dialog.open) return taskBoard.launch(initial);
   if (!ready || busy || restricted || !selectedDevice) return;
@@ -1305,6 +1379,7 @@ async function init() {
   });
   await App.addListener('backButton', () => {
     if (SessionName.back()) return;
+    if (sessionPanel?.dialog.open) { sessionPanel.back(); return; }
     if ($('choice-dialog').open) permissionChoice.cancel();
     else if ($('phone-alerts').open) $('phone-alerts').close();
     else if (phoneClose.open) phoneClose.close('cancel');

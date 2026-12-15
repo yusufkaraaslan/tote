@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="../shared/finder.css" />
   <link rel="stylesheet" href="../shared/taskBoard.css" />
   <link rel="stylesheet" href="../shared/sessionName.css" />
+  <link rel="stylesheet" href="../shared/sessionPanel.css" />
 </head>
 <body>
   <div id="app">
@@ -34,6 +35,10 @@
       <button id="btn-tasks" aria-haspopup="dialog" aria-label="Tasks" title="Tasks and workflows">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 5l1.5 1.5L7 3M3 11l1.5 1.5L7 9M4 18h1"/></svg>
         <span class="nav-label">Tasks</span> <span id="task-count" hidden></span>
+      </button>
+      <button id="btn-sessions" aria-haspopup="dialog" aria-label="Sessions" title="View and resume sessions">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v5h5M3.4 9a9 9 0 1 1 .7 8M12 7v5l3 2"/></svg>
+        <span class="nav-label">Sessions</span> <span id="session-count" hidden></span>
       </button>
       <div class="spaces-heading"><span class="nav-label">Spaces</span><button id="btn-add-ws" class="plus" title="Add project workspace" aria-label="Add project workspace">+</button></div>
       <nav id="ws-tabs" aria-label="Spaces"></nav>
@@ -247,6 +252,25 @@
         </section>
 
         <section class="sec" data-sec="recovery">
+          <h2>Startup &amp; sessions</h2>
+          <p class="lede">Running terminals stay on the host when you close Tote. After a computer restart, review interrupted sessions before starting anything.</p>
+          <label class="set-row">
+            <span class="grow"><span class="name">When Tote opens</span><span class="sub">Applies to this desktop.</span></span>
+            <select id="set-startup">
+              <option value="restore">Restore my windows</option>
+              <option value="ask">Ask before restoring</option>
+              <option value="clean">Start with a workspace chooser</option>
+            </select>
+          </label>
+          <label class="set-row toggle-row">
+            <span class="grow"><span class="name">Remember supported web chats</span><span class="sub">Store conversation links for ChatGPT, Claude, Gemini and DeepSeek on this computer. Excludes form text and sign-in URLs. Turning this off clears saved links.</span></span>
+            <input type="checkbox" class="tgl" id="set-chat-links" />
+          </label>
+          <label class="set-row toggle-row">
+            <span class="grow"><span class="name">Remember terminal sessions on this host</span><span class="sub">Keep session names, workspaces, terminal sizes and conversation IDs for standard profiles. Turning this off clears recovery entries. Running terminals stay connected.</span></span>
+            <input type="checkbox" class="tgl" id="set-remember-sessions" />
+          </label>
+          <p id="startup-status" class="lede" role="status"></p>
           <h2>Document recovery</h2>
           <p class="lede">Keep an encrypted copy of unsaved text on this computer for up to 24 hours after each edit. The first copy is made after a short typing pause. This includes documents from connected computers. Terminal input and web forms are excluded.</p>
           <label class="set-row toggle-row">
@@ -266,8 +290,12 @@
           <details id="inbox-integration">
             <summary>Set up Claude Code and Codex</summary>
             <p>Start a new Claude Code terminal with the standard profile. Tote supplies hooks for that session only. Profiles using custom --settings or --bare keep their own configuration.</p>
-            <p>For Codex, merge the four entries below into <code>$CODEX_HOME/hooks.json</code> (usually <code>~/.codex/hooks.json</code>). Keep your existing hooks. Review each command in <code>/hooks</code> before trusting it.</p>
+            <p>For Codex, merge the event entries below into <code>$CODEX_HOME/hooks.json</code> (usually <code>~/.codex/hooks.json</code>). Keep your existing hooks. Review each command in <code>/hooks</code> before trusting it.</p>
             <p>With events enabled, Tote launches the standard Codex profile with <code>--no-daemon</code> so each terminal gets its own events. Older CLIs without that option start without events. The Tote background host stays running.</p>
+            <label class="set-row toggle-row">
+              <span class="grow"><span class="name">Include conversation linking in the snippet</span><span class="sub">Adds a separate SessionStart command using Node.js. It saves only the conversation ID for new independent Codex sessions. Review the added command yourself. You can also enter an ID in Sessions.</span></span>
+              <input type="checkbox" class="tgl" id="include-session-link" />
+            </label>
             <textarea readonly id="codex-hooks" aria-label="Codex hooks JSON"></textarea>
             <button id="copy-hooks">Copy Codex hooks</button>
             <p>Existing terminals and SSH sessions keep their current behavior. If a host predates the Inbox, update it after its sessions finish.</p>
@@ -444,6 +472,9 @@
   <script src="../shared/inbox.js"></script>
   <script src="../shared/sessionName.js"></script>
   <script src="../shared/agentHooks.js"></script>
+  <script src="../shared/sessionLink.js"></script>
+  <script src="../shared/sessionPanel.js"></script>
+  <script src="continuity.js"></script>
   <script src="sessionSafety.js"></script>
   <script src="documentSafety.js"></script>
   <script src="keyboard.js"></script>

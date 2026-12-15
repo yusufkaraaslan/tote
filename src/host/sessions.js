@@ -70,7 +70,7 @@ class Sessions {
   // Start a pty for `spec` ({ file, args, cwd, cols, rows }). The creating
   // viewer is subscribed before the pty exists, so its first bytes -- a
   // host-key question, a Tailscale login URL -- cannot arrive unclaimed.
-  spawn({ sid, meta, spec, viewerId, onData, onExit, signals = null }) {
+  spawn({ sid, meta, spec, viewerId, onData, onExit, signals = null, runId = randomUUID(), identity }) {
     if (!SID.test(String(sid))) throw new Error('Bad session id: ' + sid);
     if (this.map.has(sid)) throw new Error('Session already exists: ' + sid);
     const cols = spec.cols || 80, rows = spec.rows || 24;
@@ -83,10 +83,10 @@ class Sessions {
     // See src/renderer/termreports.js.
     mirror.onData((reply) => { if (s.ptyId !== null) this.ptys.write(s.ptyId, reply); });
     const s = {
-      meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), startedAt:Date.now(),
-              profileTitle:meta?.title || 'Terminal',
+      meta: { kind: 'agent', title: '', ...meta, id: sid, runId, startedAt:Date.now(),
+              profileTitle:meta?.profileTitle || meta?.title || 'Terminal',
               agentSource:signals?.source, confirmedInput:true, alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
-      ptyId: null, mirror, ser, signals,
+      ptyId: null, mirror, ser, signals, identity,
       submitted:new Set(), pendingWrites:new Set(), choices:new Map(),
       subs: new Set(viewerId ? [viewerId] : []),
       pending: new Map(),    // viewerId -> token, cancels stale attach callbacks
@@ -130,7 +130,10 @@ class Sessions {
     const s = this.map.get(sid);
     if (!s) return;          // killed and forgotten already
     s.signals?.drain(s.meta);
+    s.identity?.drain();
+    s.identity?.dispose();
     s.signals?.close();
+    this.continuity?.update(s.meta.runId,{state:'ended',at:Date.now()});
     s.meta.alive = false;
     delete s.meta.permission;
     s.choices.clear();
@@ -362,6 +365,7 @@ class Sessions {
         s.mirror.resize(cols, rows);
         s.meta.cols = cols;
         s.meta.rows = rows;
+        this.continuity?.resize();
       }
       if (changed || ownerChanged) this.sendData(s, '');
       // Publish the new grid before the program can redraw into it.
@@ -381,6 +385,9 @@ class Sessions {
       this.assertWritable(s, viewerId);
       checked.add(item.id);
     }
+    // Remove all recovery entries in a single commit. A storage failure
+    // must not leave just part of the confirmed set running.
+    this.continuity?.forgetWhere(row => checked.has(row.id) && this.map.get(row.id).meta.runId === row.runId);
     for (const sid of checked) this.kill(sid, viewerId);
     return { stopped: checked.size };
   }
@@ -392,6 +399,7 @@ class Sessions {
     const s = this.map.get(sid);
     this.assertWritable(s, viewerId);
     if (!s) return;
+    this.continuity?.forgetWhere(row => row.runId === s.meta.runId);
     if (s.ptyId !== null) {
       this.ptys.kill(s.ptyId);
       for (const v of s.subs) this.deliver(v, 'pty:exit', { id: sid, exitCode: null });
@@ -407,6 +415,7 @@ class Sessions {
     const s = this.map.get(sid);
     if (!s) return;
     this.map.delete(sid);
+    s.identity?.dispose();
     s.signals?.close();
     for (const reject of s.pendingWrites) reject(Error('Terminal closed before delivery.'));
     s.pendingWrites.clear();

@@ -100,6 +100,7 @@ class Runtime {
       'local:setAccess': (_ctx, request) => this.access.change(request),
       'local:settings': async (_ctx, settings) => {
         this.cfg.saveSettings({ ...settings, keepAwake: this.cfg.getSettings().keepAwake === true });
+        this.host.continuity.configure();
         await this.applySettings(); return true;
       },
       'local:focus': ctx => { this.focusedViewer = ctx.viewer.id; this.focusedSpace = ctx.wsId; return true; },
@@ -247,6 +248,7 @@ class Runtime {
     clearTimeout(this.shareRetry);
     this.stopping = true;
     if (this.ptys) this.ptys.stopping = true;
+    this.host?.continuity.shutdown();
     this.stopPromise = (async () => {
       await this.settingsQueue.catch(() => {});
       await this.sharing?.stop();

@@ -21,7 +21,7 @@
   const pending = () => [...layoutSyncs.values()].some(sync => sync.status().pending || sync.status().busy);
   const taskDraft = () => document.querySelector('.task-board[open][data-unsaved]');
   const busyTask = () => document.querySelector('.task-board[open][aria-busy]');
-  const decision = () => document.querySelector('dialog[open]:not(.finder,.change-review,.task-board)');
+  const decision = () => document.querySelector('dialog[open]:not(.finder,.change-review,.task-board,.session-panel:not([aria-busy="true"]))');
   const changed = () => drafts().length || webDrafts().length || pending() || taskDraft() || busyTask();
   function documents(rows, devices, selectable) {
     const list = document.createElement('div');

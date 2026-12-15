@@ -1,15 +1,15 @@
 /* The operations surface sits above the flat pane tree. Webviews and PTYs
    keep their exact parent and geometry while the Inbox is open. */
 #main { position:relative; }
-:is(#btn-inbox,#btn-tasks) {
+:is(#btn-inbox,#btn-tasks,#btn-sessions) {
   display:flex; align-items:center; gap:10px; margin:10px 0 0; padding:7px 10px; text-align:left;
   min-height:36px; flex:none; color:#cdcfc3; background:transparent; border-color:transparent;
 }
-:is(#btn-inbox,#btn-tasks):hover { background:#1b1c19; }
+:is(#btn-inbox,#btn-tasks,#btn-sessions):hover { background:#1b1c19; }
 #btn-inbox[aria-expanded="true"] { background:var(--accent-bg); color:var(--accent); border-color:var(--accent-dim); }
 #needs-count { margin-left:auto; padding:1px 7px; color:#211500; background:var(--accent); font:600 12px/17px system-ui,sans-serif; border-radius:10px; }
-.sidebar-collapsed :is(#btn-inbox,#btn-tasks) { position:relative; justify-content:center; }
-.sidebar-collapsed :is(#needs-count,#task-count) { position:absolute; top:0; right:0; padding-inline:5px; }
+.sidebar-collapsed :is(#btn-inbox,#btn-tasks,#btn-sessions) { position:relative; justify-content:center; }
+.sidebar-collapsed :is(#needs-count,#task-count,#session-count) { position:absolute; top:0; right:0; padding-inline:5px; }
 #agent-inbox {
   position:absolute; inset:0; overflow:auto; z-index:55; background:var(--bg);
   font:14px/1.5 system-ui,sans-serif; color:#e3e4dc; --muted:#a0a297; --soft:#252620;
@@ -86,12 +86,21 @@
 .device-observer #btn-changes { display:none; }
 .ops-row-actions { display:flex; flex-direction:column; gap:4px; padding:4px 0; }
 #agent-inbox .ops-session button.ops-changes { color:#b3cee6; }
-#btn-tasks { margin-top:2px; }
-#task-count { margin-left:auto; padding:1px 7px; color:#cccfc2; background:#272923; border-radius:10px; font:550 12px/17px system-ui,sans-serif; }
-#task-count.has-due { color:#fcc888; background:#392a19; }
+#btn-tasks, #btn-sessions { margin-top:2px; }
+#session-count, #task-count { margin-left:auto; padding:1px 7px; color:#cccfc2; background:#272923; border-radius:10px; font:550 12px/17px system-ui,sans-serif; }
+#session-count, #task-count.has-due { color:#fcc888; background:#392a19; }
 #agent-inbox #inbox-task-status { margin:0 0 14px; color:#efbf83; background:#201c15; border-color:#4e3f2e; }
 #agent-inbox .ops-assigned { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#f4c887; }
 #recovery-alert { color:var(--accent); padding:4px 10px; white-space:nowrap; }
 #recovery-status { font-size:13px; color:#d1d3c7; }
 #recovery-list button, #recovery-refresh { min-height:34px; }
 #recovery-list .set-row { flex-wrap:wrap; gap:12px; }
+#set-startup { padding:8px 10px; max-width:52%; }
+#startup-status { margin-bottom:24px; }
+#startup-status:empty { display:none; }
+.pane-body .interrupted-session { height:100%; width:100%; display:flex; flex-direction:column; overflow:auto; align-items:center; justify-content:safe center; gap:10px; padding:16px; color:var(--fg-dim); font:14px/1.5 system-ui,sans-serif; text-align:center; }
+.interrupted-session strong { font-weight:550; color:var(--accent); font-size:16px; }
+.interrupted-session button { padding:8px 14px; }
+dialog.session-start { width:min(520px,95vw); }
+.session-start select { width:100%; cursor:pointer; }
+.session-start .sp-actions { justify-content:space-between; }

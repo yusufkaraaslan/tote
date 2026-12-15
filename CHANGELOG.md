@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.6.0 — release candidate
+## 0.7.0
+
+- Restore desktop windows, workspace selection, groups, panes and supported web conversations. Choose the startup behavior under **Settings → Recovery**.
+- Open **Sessions** on desktop and Android to reconnect to live terminals or review interrupted work. Use exact provider IDs to resume several agents in one workspace.
+- Protect against duplicate launches, stale workspace or CLI choices and replay of previous input. Keep custom commands manual.
+- Refresh the task overview when a queue becomes available again, preserving edits and delivery reviews.
+
+[Session recovery](docs/sessions.md) · [Release notes](docs/releases/v0.7.0.md)
+
+## 0.6.0
 
 - Direct agents across computers in **Inbox**. Name sessions, open a request, reply once and review the result. Local Claude Code and Codex events and generic notifications are optional.
 - Plan work with **Tasks**, reusable workflows, reviewed handoffs and earliest start times. Confirm each send and mark each result done.

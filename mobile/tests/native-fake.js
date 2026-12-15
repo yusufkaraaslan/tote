@@ -55,6 +55,17 @@ export function socketFactory(url){
         emit({t:'ev',e:'pty:data',p:{id,cols,rows,data:'',controlsSize:true}});
         break;
       }
+      case 'ops:continuity': {
+        const req = m.a[0];
+        if (req.type==='resume') { emit({t:'ret',id:m.id,ok:false,error:'Lost launch acknowledgement'}); return; }
+        r={version:1,enabled:true,rows:[
+          ...['Research','Draft release'].map((title,i)=>({id:'prior-'+i,runId:'old-'+i,wsId:'work',
+            profile:i ? 'Claude Code' : 'Codex CLI',space:'Work',title,token:'verified-'+i,status:'interrupted',
+            chat:'12345678-1111-2222-3333-44444444444'+i,actions:['resume','choose','link','restart','forget']})),
+          ...sessions.filter(s=>s.runId).map(s=>({...s,status:'running',actions:['link'],profile:s.title,space:'Work'})),
+        ]};
+        break;
+      }
       case 'ops:snapshot':
         r={version:1,tasks,spaces:[{id:'work',name:'Work'},{id:'second',name:'Second'}],
           sessions:sessions.map(s=>({...s,taskInput:s.id==='s1'}))};break;

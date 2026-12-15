@@ -25,7 +25,9 @@
   function settings() {
     $('#set-agent-signals').checked = !!state.settings.agentSignals;
     $('#set-notify').checked = !!state.settings.notifyAgents;
-    $('#codex-hooks').value = JSON.stringify(window.ToteAgentHooks.settings('codex'),null,2);
+    const hooks = window.ToteAgentHooks.settings('codex');
+    const snippet = $('#include-session-link').checked ? window.ToteSessionLink.settings(hooks) : hooks;
+    $('#codex-hooks').value = JSON.stringify(snippet,null,2);
   }
   for (const [id,key] of [['set-agent-signals','agentSignals'],['set-notify','notifyAgents']]) {
     $('#' + id).onchange = async event => {
@@ -40,6 +42,7 @@
       finally { input.disabled = false; }
     };
   }
+  $('#include-session-link').onchange = settings;
   $('#copy-hooks').onclick = () => tote.writeClipboardText($('#codex-hooks').value)
     .then(() => toast('Copied the Codex hook definitions.','success'),fail);
 

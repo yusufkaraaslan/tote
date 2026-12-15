@@ -7,7 +7,7 @@ what changed. Start a terminal in a project folder, open an AI provider beside i
 and return to the same running session from another computer or phone. You bring
 your own provider accounts and CLI tools.
 
-[First install](#download) · [Using Inbox and Tasks](docs/operations.md) ·
+[First install](#download) · [Resume sessions](docs/sessions.md) · [Using Inbox and Tasks](docs/operations.md) ·
 [Screenshots](#screenshots) · [Tailscale setup](#tailscale-setup) ·
 [Android](#android-companion) · [Shortcuts](#keyboard-shortcuts) ·
 [Developer setup](#build-from-source)
@@ -35,7 +35,7 @@ on-demand update, open **Settings → About → Check for updates → Download u
 Install and reopen**. On Android choose **Updates**. The background host keeps
 running your existing terminals. Features that need a newer host become available
 once those sessions finish and the host upgrades.
-[Update details](docs/self-updates.md) · [0.6.0 notes](docs/releases/v0.6.0.md) · [Changelog](CHANGELOG.md)
+[Update details](docs/self-updates.md) · [0.7.0 notes](docs/releases/v0.7.0.md) · [Changelog](CHANGELOG.md)
 
 ## Start with a project
 
@@ -53,6 +53,14 @@ once those sessions finish and the host upgrades.
 6. To work from another computer or phone, review **Settings → Devices → Access
    to this computer**, then enable **Share this computer**. Follow the
    [Tailscale setup](#tailscale-setup).
+
+## Return to work
+
+Close Tote and reopen it to reattach to running agents. After a computer restart,
+open **Sessions** and review the interrupted work. **Resume all** uses the exact
+conversation IDs you see in the confirmation. Missing IDs have separate options.
+Choose how your windows reopen under **Settings → Recovery**.
+[Setup and limits for each provider](docs/sessions.md)
 
 ## Features
 

@@ -245,3 +245,5 @@ button.icon, #nav-toggle { display:grid; place-items:center; width:48px; height:
 #choice-send { color:#ffe0ac; border-color:#886739; background:#382f1e; }
 #choice-resume { width:100%; margin-top:8px; background:transparent; }
 @media (max-height:200px) { #choice-strip { padding-block:0; } }
+.resume-device { display:inline-block; margin-inline-start:8px; font:600 12px/1.5 system-ui,sans-serif; color:#efb66e; }
+.review-sessions { display:block; margin-block:16px; color:#efb66e; }

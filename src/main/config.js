@@ -6,7 +6,8 @@ const { randomUUID } = require('crypto');
 const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
-const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json', 'document-drafts.json'];
+const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json', 'document-drafts.json',
+  'session-recovery.json', 'desktop-session.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -39,6 +40,8 @@ function validData(name, data) {
   if (name === 'apps.json' || name === 'workspaces.json') return Array.isArray(data.list);
   if (name === 'update-schedule.json') return [6, 24].includes(data.intervalHours) && Number.isSafeInteger(data.lastCheckedAt) && data.lastCheckedAt >= 0;
   if (name === 'document-drafts.json') return require('./documentVault').valid(data);
+  if (name === 'session-recovery.json') return require('../host/sessionData').valid(data);
+  if (name === 'desktop-session.json') return require('./desktopSession').valid(data);
   if (name === 'tasks.json') return require('../host/taskData').valid(data);
   if (name === 'device-access.json') return require('../host/access').valid(data);
   if (name === 'views.json') return Object.values(data).every(record);
@@ -143,6 +146,18 @@ class ConfigStore {
       previous = JSON.stringify({...current.data,epoch:serialized.epoch,
         rows:current.data.rows.filter(row=>retained.has(row.id))},null,2);
     }
+    // Deleting a session or unlinking a chat must revoke its previous
+    // identity from the backup too, even if the primary is later damaged.
+    if (name === 'session-recovery.json') {
+      const kept = new Map(serialized.rows.map(r => [r.runId,r]));
+      const rows = current.data.rows.filter(r => kept.has(r.runId)).map(r => {
+        const next = kept.get(r.runId);
+        return {...r, state:next.state, chat:r.chat === next.chat ? r.chat : null};
+      });
+      previous = JSON.stringify({...current.data,rows},null,2);
+    }
+    if (name === 'desktop-session.json')
+      previous = JSON.stringify(require('./desktopSession').backup(current.data,serialized),null,2);
     replaceJson(file + '.bak', previous, this.io);
     replaceJson(file, text, this.io);
   }
@@ -173,6 +188,12 @@ class ConfigStore {
 
   getDocumentDrafts() { return this.read('document-drafts.json'); }
   saveDocumentDrafts(data) { this.write('document-drafts.json',data); }
+
+  getSessionRecovery() { return this.read('session-recovery.json'); }
+  saveSessionRecovery(data) { this.write('session-recovery.json', data); }
+
+  getDesktopSession() { return this.read('desktop-session.json'); }
+  saveDesktopSession(data) { this.write('desktop-session.json', data); }
 
   getTasks() { return this.read('tasks.json'); }
   saveTasks(data) { this.write('tasks.json',data); }

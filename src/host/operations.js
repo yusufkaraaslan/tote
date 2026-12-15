@@ -63,6 +63,7 @@ class Operations {
           /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(name))
         throw Error('Use one line of up to 64 characters for the name.');
       meta.title = name.trim().normalize('NFC') || meta.profileTitle;
+      this.host.continuity?.update(meta.runId,{title:meta.title});
     } else if (request.type === 'mark') {
       if (meta.attention) throw Error('This session already has a request.');
       meta.attention = {kind:'review', id:randomUUID(), at:Date.now(), manual:true};

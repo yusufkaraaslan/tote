@@ -131,6 +131,8 @@
       await refresh();
       if (active?.id && view==='detail') await inspect(active); else overview();
     });
+    reload.setAttribute('aria-label','Refresh tasks');
+    reload.title = 'Refresh tasks';
     start.disabled = templates.disabled = true;
     const close = button('×','task-close',async()=>{if (await leave()) dialog.close();});
     close.setAttribute('aria-label','Close tasks');

@@ -11,7 +11,8 @@ import { createInbox, requestLabel } from './inbox.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
-import { Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
+import { createAlerts } from './alerts.js';
+import { Alerts, Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey } from './model.js';
@@ -59,6 +60,54 @@ let term = null, termStream = null, terminalSession = null, ready = false, polli
 let discoveryInitialized = false, scanning = false, pendingProbes = 0, activeScan = null, discoveryTimer;
 const availability = new Map();
 const inbox = createInbox(openDevice);
+const alerts = createAlerts({
+  native:Alerts,load,save,active:()=>!paused,
+  open:(deviceId,intent)=>{
+    const show = () => {
+      const active = document.querySelector('dialog[open]');
+      if (active) { active.addEventListener('close',show,{once:true}); return; }
+      const device = devices.find(d=>d.id===deviceId);
+      if (!device || paused) return;
+      navigation.close();
+      cancelVoice();
+      if (deviceId===selectedDevice?.id && wsId===intent.wsId && attached===intent.id &&
+          pane?.session?.runId===intent.runId && pane.session.attention?.id===intent.attentionId)
+        return refresh().catch(error=>notify(error.message));
+      openDevice(device,intent);
+    };
+    show();
+  },
+  changed:renderAlerts,
+});
+function renderAlerts() {
+  const {enabled,denied,supported} = alerts.status();
+  $('alerts-on').checked = enabled;
+  $('alerts-status').textContent = !supported ? 'Notifications are unavailable on this viewer.' :
+    denied ? 'Notifications are blocked. The Inbox still works.' : enabled ? 'Alerts are on while Tote is active.' : 'Alerts are off.';
+  $('alerts-settings').hidden = !denied;
+  const current = selectedDevice && pane?.kind==='term' && pane.session?.runId;
+  $('alerts-mute').hidden = !current;
+  if (current) {
+    $('alerts-mute').dataset.run = current;
+    $('alerts-mute').textContent = (alerts.mutedRun(current) ? 'Unmute ' : 'Mute ')+pane.title+' on this phone';
+  }
+}
+$('open-alerts').onclick = $('home-alerts').onclick = () => {
+  renderAlerts();
+  $('phone-alerts').showModal();
+};
+$('alerts-close').onclick = ()=>$('phone-alerts').close();
+$('alerts-on').onchange = async()=>{
+  const input = $('alerts-on');
+  input.disabled = true;
+  try { await alerts.toggle(input.checked); }
+  finally { input.disabled = false;renderAlerts(); }
+};
+$('alerts-settings').onclick = ()=>Alerts.settings().catch(e=>notify(e.message));
+$('alerts-mute').onclick = ()=>{
+  if (pane?.session?.runId===$('alerts-mute').dataset.run) alerts.mute(pane.session.runId);
+  renderAlerts();
+};
 let inboxIntent = null, requestPending = false;
 const search = new ComputerSearch({ socketFactory,
   onVerified: ({inbox:preview,...found}) => {
@@ -66,6 +115,7 @@ const search = new ComputerSearch({ socketFactory,
     const device = { ...found, id:previous?.id || crypto.randomUUID() };
     devices = [...devices.filter(d => d.id !== device.id), device];
     inbox.verified(device,preview);
+    alerts.observe(device,preview?.sessions,preview?.partial);
     availability.set(device.id, 'Ready'); save('tote.devices', devices); renderDevices(); discoveryStatus();
   },
   onUnavailable: candidate => {
@@ -201,6 +251,7 @@ function renderDevices() {
         try { await recovery.removeDevice(d.id); } catch { return; }
         for (const key of drafts.keys()) if (JSON.parse(key)[0] === d.id) drafts.delete(key);
       }
+      alerts.remove(d.id);
       devices = devices.filter(x => x.id !== d.id);
       for (const [key,entry] of hiddenTerminals) if (entry.device===d.id) hiddenTerminals.delete(key);
       save('tote.devices',devices);
@@ -291,6 +342,7 @@ async function refresh(forceAttach = false) {
   const [registry, nextViews, nextSessions] = await Promise.all([c.call('workspaces:list'), c.call('views:get'), c.call('pty:list')]);
   if (epoch !== connectionEpoch || rev !== refreshEpoch) return;
   views = nextViews || {}; sessions = nextSessions || [];
+  alerts.observe(selectedDevice,sessions);
   const preferred = inboxIntent?.wsId || selection[JSON.stringify([selectedDevice.id, 'space'])];
   if (inboxIntent && !registry.list.some(w => w.id === preferred)) return staleSession();
   const nextWs = registry.list.find(w => w.id === wsId)?.id || registry.list.find(w => w.id === preferred)?.id || registry.active;
@@ -338,7 +390,8 @@ async function renderGroups(force = false) {
   if (inboxIntent) {
     const matches = p => p.kind === 'term' && p.ref === inboxIntent.id && p.session?.runId === inboxIntent.runId;
     group = groups.find(g => g.panes.some(matches));
-    if (!group || wsId !== inboxIntent.wsId) return staleSession();
+    if (!group || wsId !== inboxIntent.wsId || (inboxIntent.attentionId &&
+        group.panes.find(matches)?.session?.attention?.id!==inboxIntent.attentionId)) return staleSession();
     const intended = group.panes.find(matches);
     await showPane(intended);
     if (pane?.session?.runId === intended.session.runId) inboxIntent = null;
@@ -733,7 +786,10 @@ $('observe').onclick = () => changeAccess('observe');
 $('take-control').onclick = () => changeAccess('control');
 $('close-terminal').onclick = closeTerminal;
 $('close-terminal-menu').onclick = closeTerminal;
-$('draft').oninput = () => { rememberDraft(); controls(); };
+$('draft').oninput = ({target}) => {
+  rememberDraft(); controls();
+  if (target.selectionStart === target.value.length) target.scrollTop = target.scrollHeight;
+};
 $('composer').onsubmit = async e => {
   e.preventDefault(); const text = $('draft').value, key = inputKey(); if (!text.trim() || $('send').disabled) return;
   if (recovery.active(key)?.uncertain && !confirm('The previous message may have arrived. Send again to this terminal?')) return;
@@ -1179,6 +1235,7 @@ async function init() {
   renderDevices();
   await initNative();
   await recovery.init();
+  await alerts.init().catch(()=>{});
   await Discovery.addListener('candidate', candidate => { if (candidate.scan === activeScan && scanning && !selectedDevice && !paused) search.add(candidate); });
   await Discovery.addListener('finished', event => { if (event.scan !== activeScan) return; scanning = false; discoveryStatus(); if (event.error) notify(event.error);
     clearTimeout(discoveryTimer);
@@ -1186,9 +1243,22 @@ async function init() {
   });
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
-  await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
+  await App.addListener('appStateChange', ({isActive})=>{
+    paused = !isActive;
+    if (paused) {
+      inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft();
+      recovery.flush().catch(()=>{}); stopConnection();
+    } else {
+      const before = connectionEpoch;
+      alerts.resume();
+      if (alerts.status().enabled || alerts.status().denied) alerts.permission(false);
+      if (connectionEpoch !== before) return;
+      if (selectedDevice) connect(); else findComputers();
+    }
+  });
   await App.addListener('backButton', () => {
-    if (phoneClose.open) phoneClose.close('cancel');
+    if ($('phone-alerts').open) $('phone-alerts').close();
+    else if (phoneClose.open) phoneClose.close('cancel');
     else if ($('phone-hidden').open) $('phone-hidden').close();
     else if (finder?.dialog.open) finder.dialog.close();
     else if (review?.dialog.open) review.back();

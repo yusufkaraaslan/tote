@@ -61,11 +61,18 @@
     if (connections.get(key) !== epoch) return;
     records.set(key,entry);
     const indexed = model.index([entry]);
+    function sendNotice(token,stateName,runId) {
+      if (prev && !lastNotices.has(token) && state.settings.notifyAgents && !state.settings.mutedRuns?.includes?.(runId))
+        tote.opsNotify(token,stateName,runId).catch(()=>{});
+      lastNotices.add(token);
+      if (lastNotices.size>2048) lastNotices.delete(lastNotices.values().next().value);
+    }
     for (const row of [...indexed.waiting,...indexed.review]) {
-      if (prev && !lastNotices.has(row.notice) && state.settings.notifyAgents)
-        tote.opsNotify(row.notice,row.state).catch(() => {});
-      lastNotices.add(row.notice);
-      if (lastNotices.size > 512) lastNotices.delete(lastNotices.values().next().value);
+      if (!row.attention?.sentAt) sendNotice(row.notice,row.state,row.runId);
+    }
+    for (const task of indexed.tasks) {
+      if (task.device.online && task.dueAt && window.ToteTasks?.stage(task)==='queue')
+        sendNotice(taskNotice(task),'due',task.agent?.runId);
     }
     update();
   }
@@ -204,7 +211,21 @@
     });
   }
   $('#btn-changes').onclick = () => review().catch(fail);
+  const taskNotice = task=>JSON.stringify(['due',task.device.key,task.id,task.dueAt]);
+  async function toggleMute(id) {
+    const preferences = await tote.getSettings();
+    const muted = new Set(preferences.mutedRuns || []);
+    if (muted.has(id)) muted.delete(id); else muted.add(id);
+    const next = {...preferences,mutedRuns:[...muted].slice(-256)};
+    await tote.saveSettings(next);
+    state.settings = next;
+    toast(muted.has(id) ? 'This session is muted on this computer.' : 'Session alerts follow your notification settings.');
+  }
   function termMenu(t,menu) {
+    if (t.runId && state.settings.notifyAgents) {
+      const muted = state.settings.mutedRuns?.includes?.(t.runId);
+      menu.appendChild(ctxItem(muted?'Unmute session notifications':'Mute session notifications',()=>toggleMute(t.runId).catch(fail)));
+    }
     const row = data.rows.find(r => r.id === t.sid && r.device.key === t.deviceKey && r.wsId === t.wsId);
     if (t.readOnly || !t.runId || row?.readOnly) return;
     const selected = row || {id:t.sid,runId:t.runId,wsId:t.wsId,device:{key:t.deviceKey}};
@@ -308,6 +329,10 @@
     open(); await refresh();
     const found = data.rows.find(row => row.notice === target && row.device.online);
     if (found) await reveal(found);
+    else {
+      const task = data.tasks.find(t=>t.device.online && taskNotice(t)===target && !window.ToteTasks.closed(t));
+      if (task) window.Tasks?.open(task);
+    }
   });
   tote.onDeviceLost?.(({key}) => {
     connections.set(key,Symbol());

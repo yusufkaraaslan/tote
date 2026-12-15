@@ -20,6 +20,7 @@ api.onPtyData = cb => ipcRenderer.on('pty:data',(_e,p,key)=>cb(p.id,p.data,key,!
 contextBridge.exposeInMainWorld('tote',api);
 `);
 const writes = [], resizes = [], spawns = [], errors = [], notices = [];
+let preferences = {setupDone:true,notifyAgents:true};
 let win, selected = '', remoteUp = true, server, phone;
 const remote = {key:'studio',name:'Studio PC',address:'fixture',port:1};
 const sleep = ms => new Promise(r => setTimeout(r,ms));
@@ -91,7 +92,8 @@ ipcMain.handle('fixture',(_e,name,args) => {
     case 'ptySpawn': case 'ptyWrite': errors.push(name); return;
     case 'deviceView': selected = args[0]?.key || ''; return selected ? {...remote,up:remoteUp} : null;
     case 'devicesOpen': return [{...remote,up:remoteUp}];
-    case 'getSettings': return {setupDone:true,notifyAgents:true};
+    case 'getSettings': return preferences;
+    case 'saveSettings': preferences = args[0]; return;
     case 'getProviders': case 'tree': case 'listApps': case 'webProviders': case 'getCliProfiles': return [];
     case 'ptyAvailable': return {ok:true};
     default: return null;
@@ -185,6 +187,19 @@ async function test() {
   await run("AgentCenter.refresh()"); await run("AgentCenter.refresh()");
   assert.equal(notices.length,1);
   assert.equal(notices[0][1],'review');
+  assert.equal(notices[0][2],runId);
+  const mute = () => run("(()=>{const menu=document.createElement('div'); AgentCenter.termMenu(state.terms.get('same'),menu); const choice=menu.firstElementChild; choice.click(); return choice.textContent})()");
+  assert.match(await mute(),/^Mute session/);
+  await until("state.settings.mutedRuns?.length===1");
+  assert.deepEqual(preferences.mutedRuns,[runId]);
+  Signals.observe(target,'working'); Signals.observe(target,'review');
+  await run("AgentCenter.fresh()");
+  assert.equal(notices.length,1,'mute only suppresses notifications');
+  assert.equal(await run('AgentCenter.data.review.length'),1);
+  assert.match(await mute(),/^Unmute session/);
+  await until("!state.settings.mutedRuns?.length");
+  await run("AgentCenter.fresh()");
+  assert.equal(notices.length,1,'unmuting does not announce an old request');
   await run("document.querySelector('.ops-changes').click()");
   await until("document.querySelectorAll('.review-file').length===2");
   assert.equal(await run("document.querySelectorAll('.patch-line').length"),0);
@@ -260,6 +275,11 @@ async function test() {
   await clicked('.task-close');
   await until("!document.querySelector('.task-board[open]')");
   await run("AgentCenter.open();AgentCenter.fresh()");
+  await call('','ops:tasks',{op:'create',wsId:'a',id:require('node:crypto').randomUUID(),
+    title:'Check the handoff',dueAt:Date.now()-100});
+  await run("AgentCenter.fresh()"); await run("AgentCenter.fresh()");
+  assert.equal(notices.filter(n=>n[1]==='due').length,1,'one notice when a scheduled task becomes ready');
+  assert.equal(writes.length,2,'a due reminder never runs the task');
   remoteUp = false;
   await run('AgentCenter.refresh()');
   assert(await run("document.getElementById('inbox-summary').textContent.includes('offline')"));

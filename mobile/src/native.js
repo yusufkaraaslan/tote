@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 export { Browser } from '@capacitor/browser';
+export const Alerts = registerPlugin('ToteAlerts');
 export const Updater = registerPlugin('ToteUpdater');
 export const Drafts = registerPlugin('ToteDrafts');
 export const Files = registerPlugin('ToteFiles');

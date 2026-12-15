@@ -35,8 +35,16 @@ export function createPhoneChrome({key, onInput}) {
     $('message-text').value = $('draft').value;
     editor.showModal();
     $('message-text').focus();
-    $('message-text').setSelectionRange($('draft').selectionStart, $('draft').selectionEnd);
+    const message = $('message-text'), draft = $('draft');
+    message.setSelectionRange(draft.selectionStart,draft.selectionEnd);
+    // WebView can focus a textarea scrolled to the first line even with
+    // the insertion point at the end. Reveal it when the IME shrinks it.
+    if (message.selectionStart === message.value.length) message.scrollTop = message.scrollHeight;
   };
+  new ResizeObserver(() => {
+    const message = $('message-text');
+    if (editor.open && message.selectionStart === message.value.length) message.scrollTop = message.scrollHeight;
+  }).observe($('message-text'));
   $('message-text').oninput = () => {
     if (editorKey !== key()) return editor.close();
     $('draft').value = $('message-text').value;

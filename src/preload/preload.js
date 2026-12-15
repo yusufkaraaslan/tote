@@ -124,7 +124,7 @@ contextBridge.exposeInMainWorld('tote', {
 
   // terminals -- host sessions, keyed by an id the renderer picks (see sessions.js)
   opsSnapshot: key => ipcRenderer.invoke('ops:snapshot',key),
-  opsNotify: (target, reason) => ipcRenderer.invoke('inbox:notify',target,reason),
+  opsNotify: (target, reason, runId) => ipcRenderer.invoke('inbox:notify',target,reason,runId),
   onInboxOpen: cb => ipcRenderer.on('inbox:open', (_e,target) => cb(target)),
   opsTasks: (request,key) => ipcRenderer.invoke('ops:tasks',request,key),
   opsAction: (request,key) => ipcRenderer.invoke('ops:action',request,key),

@@ -94,7 +94,11 @@ dialog.task-confirm { padding:24px; width:min(90vw,430px); max-height:90vh; }
   .task-board :is(.task-main,.task-sidebar) { flex:1; padding:14px; border:0; }
   .task-board :is(button,input,select,summary) { min-height:48px; }
   .task-board .task-header button { padding:6px 13px; min-width:48px; }
-  .task-board .task-header .task-new { flex:1; }
+  .task-board .task-header .task-new { flex:1 0 max-content; }
+  .task-board .task-header button { white-space:nowrap; }
+  .task-board .task-header .task-workflows { flex:auto; }
+  .task-board .task-header .task-refresh { width:48px; padding:0; font-size:0; }
+  .task-board .task-header .task-refresh::before { content:"↻"; font-size:18px; }
   .task-board :is(input,select,textarea) { font-size:16px; }
   .task-board summary { padding-block:13px; }
   .task-board .task-option { min-height:44px; }
@@ -109,7 +113,9 @@ dialog.task-confirm { padding:24px; width:min(90vw,430px); max-height:90vh; }
 @media (max-height:480px) {
   .task-board .task-header { padding-block:4px; }
   .task-board .task-header .task-heading { display:none; }
-  .task-board .task-sidebar { padding-top:6px; }
+  .task-board .task-sidebar { padding-top:6px; overflow:auto; }
+  .task-board .task-sidebar .task-list { flex:none; overflow:visible; }
+  .task-board .task-sidebar .task-search { flex:none; }
   .task-board .task-filters { padding-block:3px; }
   .task-board .task-main { padding-top:11px; }
 }

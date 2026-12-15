@@ -1108,14 +1108,16 @@ function attachWebFile(wc, { name, b64 }) {
 // --- IPC: misc ---------------------------------------------------------------------------------------
 
 const sentNotices = new Map();
-ipcMain.handle('inbox:notify', (event, target, reason) => {
+ipcMain.handle('inbox:notify', (event, target, reason, runId) => {
   assertViewer(event);
   const {Notification} = require('electron');
-  if (!configStore.getSettings().notifyAgents || !Notification.isSupported() ||
+  const settings = configStore.getSettings();
+  if (!settings.notifyAgents || !Notification.isSupported() || settings.mutedRuns?.includes?.(runId) ||
       typeof target !== 'string' || target.length > 1024 || sentNotices.has(target)) return false;
   const win = winOf(event);
   if (!win) return false;
-  const body = reason === 'review' ? 'A result is ready for review.' : 'An agent needs your attention.';
+  const body = reason === 'due' ? 'A scheduled task is ready to start.' :
+    reason === 'review' ? 'A result is ready for review.' : 'An agent needs your attention.';
   const notice = new Notification({title:'Tote',body});
   sentNotices.set(target,notice);
   if (sentNotices.size > 256) sentNotices.delete(sentNotices.keys().next().value);

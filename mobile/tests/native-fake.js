@@ -154,3 +154,12 @@ export const Updater={
 export const Browser={open:async({url})=>{state.openedWeb=url;if(state.webFail)throw Error('Browser unavailable');}};
 
 export const Files = { save: async req => { (state.fileSave ||= []).push(req); return req.op === 'open' ? {id:'sink'} : {saved:true}; } };
+export const Alerts={
+  addListener:async(_,cb)=>{state.tapAlert=cb;},
+  enable:async()=>({granted:!!state.allowAlerts}),
+  current:async()=>({granted:!!state.allowAlerts}),
+  settings:async()=>{state.checkedAlerts=true;},
+  show:async message=>{(state.alerts ||= []).push(message);return {granted:!!state.allowAlerts};},
+  clear:async()=>{},
+};
+window.agentEvent=event=>{sessions[0].attention=event;};

@@ -2,13 +2,14 @@
 // categorical event names cross the boundary. Never interpolate hook input,
 // include chat text in a command or return a permission decision.
 (function(root) {
-  const entry = (event, matcher) => ({
-    ...(matcher ? {matcher} : {}),
-    hooks:[{type:'command', timeout:3, command:
-      'if [ -n "$TOTE_SIGNAL_FILE" ] && [ -f "$TOTE_SIGNAL_FILE" ]; then printf "%s\\n" ' + event +
-      ' >> "$TOTE_SIGNAL_FILE" 2>/dev/null || :; fi'}],
-  });
   function settings(source) {
+    const marker = source === 'codex' ? '${TOTE_CODEX_SIGNAL_FILE:-}' : '${TOTE_SIGNAL_FILE:-}';
+    const entry = (event, matcher) => ({
+      ...(matcher ? {matcher} : {}),
+      hooks:[{type:'command', timeout:3, command:
+        'if [ -n "' + marker + '" ] && [ -f "' + marker + '" ]; then printf "%s\\n" ' + event +
+        ' >> "' + marker + '" 2>/dev/null || :; fi'}],
+    });
     const hooks = {
       SessionStart:[entry('online')],
       UserPromptSubmit:[entry('working')],

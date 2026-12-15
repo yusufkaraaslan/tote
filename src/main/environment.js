@@ -25,6 +25,8 @@ const { execFileSync } = require('child_process');
 // the one this fixes. A marker that is not on the list costs a warning; a
 // config var that is costs a broken install.
 const AGENT_SESSION_VARS = [
+  'TOTE_SIGNAL_FILE',
+  'TOTE_CODEX_SIGNAL_FILE',
   'CLAUDECODE',
   'CLAUDE_CODE_CHILD_SESSION',
   'CLAUDE_CODE_SESSION_ID',

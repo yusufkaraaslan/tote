@@ -37,11 +37,26 @@ function observe(meta, event, at = Date.now()) {
   }
   meta.lastEventAt = at;
 }
+// A shared Codex daemon keeps the first CLI's environment. Hook events
+// from other terminals would then be delivered to the wrong viewer.
+// Probe inside the profile's login shell PATH, with the signal path unset.
+// Older CLIs still start, without a marker or an unsupported switch.
+const codexLaunch = [
+  'program=$1; shift',
+  'sink=$TOTE_SIGNAL_FILE; unset TOTE_SIGNAL_FILE TOTE_CODEX_SIGNAL_FILE',
+  'if "$program" --help </dev/null 2>/dev/null | grep -Fq -- "--no-daemon"; then',
+  '  export TOTE_CODEX_SIGNAL_FILE="$sink"',
+  '  exec "$program" --no-daemon "$@"',
+  'fi',
+  'printf "%s\\n" unavailable >> "$sink" 2>/dev/null || :',
+  'exec "$program" "$@"',
+].join('\n');
 function prepare(profile, preferences, remote) {
   if (!preferences?.agentSignals || remote || process.platform === 'win32') return null;
   const source = path.basename(profile.command || '');
   if (!['claude','codex'].includes(source)) return null;
   const args = profile.args || [];
+  if (source === 'codex' && args.some(arg => !['--no-alt-screen','--no-daemon'].includes(arg))) return null;
   if (source === 'claude' && args.some(arg => /^(--settings(?:=|$)|--bare$)/.test(arg))) return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-signals-'));
   const file = path.join(dir,'events');
@@ -57,7 +72,9 @@ function prepare(profile, preferences, remote) {
     fd = fs.openSync(file,'wx+',0o600);
     return {
       source, file, close,
-      profile:source === 'claude' ? {...profile,args:[...args,'--settings',JSON.stringify(settings(source))]} : profile,
+      profile:source === 'claude'
+        ? {...profile,args:[...args,'--settings',JSON.stringify(settings(source))]}
+        : {...profile,command:'/bin/sh',args:['-c',codexLaunch,'tote-codex',profile.command,...args.filter(arg=>arg!=='--no-daemon')]},
       drain(meta) {
         if (fd === null) return;
         try {
@@ -71,7 +88,10 @@ function prepare(profile, preferences, remote) {
           if (partial.length > 24) throw Error('Invalid activity record');
           // Never truncate a sink while a hook may be appending to it. On
           // overflow close and unlink it, then show that status is unknown.
-          for (const event of lines) observe(meta,event,Math.min(Date.now(),Math.floor(mtimeMs)));
+          for (const event of lines) {
+            if (event === 'unavailable') { close(); meta.signaling = false; meta.signalsUnavailable = true; return; }
+            observe(meta,event,Math.min(Date.now(),Math.floor(mtimeMs)));
+          }
         } catch {
           close(); meta.signaling = false; meta.signalsUnavailable = true;
         }

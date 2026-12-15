@@ -265,7 +265,8 @@
           <details id="inbox-integration">
             <summary>Set up Claude Code and Codex</summary>
             <p>Start a new Claude Code terminal with the standard profile. Tote supplies hooks for that session only. Profiles using custom --settings or --bare keep their own configuration.</p>
-            <p>For Codex, merge these hooks into your Codex hooks.json, then inspect and trust the commands using /hooks. Keep any hooks you already use. These commands only report an event when Tote provides a session file.</p>
+            <p>For Codex, merge the four entries below into <code>$CODEX_HOME/hooks.json</code> (usually <code>~/.codex/hooks.json</code>). Keep your existing hooks. Review each command in <code>/hooks</code> before trusting it.</p>
+            <p>With events enabled, Tote launches the standard Codex profile with <code>--no-daemon</code> so each terminal gets its own events. Older CLIs without that option start without events. The Tote background host stays running.</p>
             <textarea readonly id="codex-hooks" aria-label="Codex hooks JSON"></textarea>
             <button id="copy-hooks">Copy Codex hooks</button>
             <p>Existing terminals and SSH sessions keep their current behavior. If a host predates the Inbox, update it after its sessions finish.</p>

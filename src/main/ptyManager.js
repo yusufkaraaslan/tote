@@ -78,6 +78,7 @@ class PtyManager {
     const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
     delete env.NO_COLOR;
     delete env.TOTE_SIGNAL_FILE;
+    delete env.TOTE_CODEX_SIGNAL_FILE;
     if (signalFile) env.TOTE_SIGNAL_FILE = signalFile;
     const proc = pty.spawn(file, args, {
       name: 'xterm-256color',

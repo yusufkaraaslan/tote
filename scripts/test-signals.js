@@ -17,15 +17,17 @@ test('no change to unconfigured, remote and custom agent launches', () => {
     {command:'claude',args:['--settings=existing']},{command:'claude',args:['--bare']}])
     assert.equal(prepare(spec,optedIn),null);
   assert.equal(prepare({command:'codex'},optedIn,{}),null);
+  for (const args of [['--remote','wss://test.invalid'],['agents'],['exec','test'],['--profile','other']])
+    assert.equal(prepare({command:'codex',args},optedIn),null);
 });
 
 test('only fixed events reach a private per-session sink and hooks give no permission decisions',posix,t => {
   for (const source of ['codex','claude']) {
-    const original = {command:source,args:['--example']};
+    const original = {command:source,args:source==='codex'?['--no-alt-screen']:['--example']};
     const sink = prepare(original,optedIn);
     t.after(sink.close);
     const {hooks} = settings(source);
-    if (source === 'codex') assert.deepEqual(sink.profile,original);
+    if (source === 'codex') assert.equal(sink.profile.command,'/bin/sh');
     else {
       assert.deepEqual(sink.profile.args.slice(0,2),['--example','--settings']);
       assert.deepEqual(JSON.parse(sink.profile.args[2]),{hooks});
@@ -36,7 +38,7 @@ test('only fixed events reach a private per-session sink and hooks give no permi
     const emit = event => {
       const {command} = hooks[event][0].hooks[0];
       assert.equal(execFileSync('/bin/sh',['-c',command],{encoding:'utf8',
-        env:{TOTE_SIGNAL_FILE:sink.file},input:'{"prompt":"private prompt"}'}),'');
+        env:{[source === 'codex'?'TOTE_CODEX_SIGNAL_FILE':'TOTE_SIGNAL_FILE']:sink.file},input:'{"prompt":"private prompt"}'}),'');
       sink.drain(meta);
     };
     emit('SessionStart');
@@ -73,6 +75,45 @@ test('only fixed events reach a private per-session sink and hooks give no permi
     assert(!fs.existsSync(sink.file));
     sink.close();
   }
+});
+
+test('Codex hooks stay with each CLI, with an event-free fallback on older installs',posix,t=>{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),"codex 'fixture' "));
+  t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  const program = path.join(dir,'codex'), profile = {command:program,args:['--no-alt-screen']};
+  fs.writeFileSync(program,`#!/bin/sh
+set -eu
+if [ "$1" = "--help" ]; then
+  test -z "\${TOTE_CODEX_SIGNAL_FILE:-}\${TOTE_SIGNAL_FILE:-}"
+  if [ "$RELEASE" = "new" ]; then echo "  --no-daemon    Run this session only"; fi
+  exit 0
+fi
+test -z "\${TOTE_SIGNAL_FILE:-}"
+if [ "$RELEASE" = "new" ]; then
+  test "$*" = '--no-daemon --no-alt-screen'
+  test -n "$TOTE_CODEX_SIGNAL_FILE"
+else
+  test "$*" = '--no-alt-screen'
+  test -z "\${TOTE_CODEX_SIGNAL_FILE:-}"
+fi
+${settings('codex').hooks.PermissionRequest[0].hooks[0].command}
+`,{mode:0o700});
+  const sinks = Array.from({length:3},()=>prepare(profile,optedIn));
+  for (const s of sinks) t.after(s.close);
+  const run = (s,release) => execFileSync('/bin/sh',['-c',shellCommand(s.profile).args.at(-1)],
+    {env:{PATH:process.env.PATH,RELEASE:release,TOTE_SIGNAL_FILE:s.file}});
+  run(sinks[1],'new');
+  assert.equal(fs.readFileSync(sinks[0].file,'utf8'),'');
+  assert.equal(fs.readFileSync(sinks[1].file,'utf8'),'permission\n');
+  run(sinks[0],'new');
+  assert.equal(fs.readFileSync(sinks[0].file,'utf8'),'permission\n');
+  assert.equal(fs.readFileSync(sinks[1].file,'utf8'),'permission\n');
+  run(sinks[2],'old');
+  const meta = {alive:true};
+  sinks[2].drain(meta);
+  assert.equal(meta.signalsUnavailable,true);
+  assert.equal(meta.attention,undefined);
+  assert(!fs.existsSync(sinks[2].file));
 });
 
 test('login-shell quoting, real PTY environment and process cleanup for an opted-in local agent',posix,async t => {

@@ -2,7 +2,7 @@
 
 A writable Linux AppImage downloads stable updates automatically. Android offers verified downloads from its Updates screen and uses the operating system’s installer.
 
-The first release containing the updater must be installed manually. A subsequent **published stable** release must include a production schema-1 manifest. The existing 0.4.0 release and CI previews cannot be offered as verified in-app installations. Merging this code or building a signed rehearsal does not update any installed app.
+Only a **published stable** release can update an installed app. A merge, a preview, a signed rehearsal and a draft each leave the installed application unchanged.
 
 ## Desktop
 
@@ -18,7 +18,9 @@ The verified package is copied to a private sibling directory on the destination
 
 The background host runs from an immutable copy outside the desktop installation. A protocol-changing release requires a coordinated upgrade. For compatible releases the new desktop queues its installed runtime with the local host, which switches automatically once every terminal has exited, even if the desktop has since closed. Hosts from before 0.5.12 use the desktop to check for idle time every 15 seconds while it is open. The host checks its sessions again when stopping. An enabled sign-in entry follows the installed runtime for the next login.
 
-Linux trust is the fixed public repository over HTTPS and the checksum manifest served from that origin. This is not an independently signed Linux update feed; compromise of that publishing origin remains a trust boundary.
+Starting with the 0.6.0 viewer, Linux and Mac require a detached `release-manifest.json.sig` before they fetch the package. The viewer pins the public key from the Tote project certificate. It checks RSA-PSS with SHA-256 over a fixed purpose string and the exact manifest bytes, then checks the package size and digest against that signed content. It verifies the signature and the file again offline before installing. Missing, unsigned or edited staging data requires a fresh download through About. macOS also checks the app's own code signature.
+
+An older viewer upgrading to 0.6.0 still uses its existing verification rules. The new check protects subsequent updates. A release server can delay updates or offer a previously signed build newer than the installed version. It cannot substitute different package bytes without the project signing key. Protect the installed viewer, signing environment and project key. See the [release workflow](releases.md) for the trust boundary and verification command.
 
 ## Android
 

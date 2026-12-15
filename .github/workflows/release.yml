@@ -12,6 +12,9 @@ on:
       - 'scripts/test-packaged.js'
       - 'scripts/test-mac-update.js'
       - 'src/main/macUpdate.js'
+      - 'src/main/selfUpdate.js'
+      - 'src/main/releaseSignature.js'
+      - 'src/main/project-release-cert.pem'
       - 'src/host/**'
       - 'src/main/hostInstall.js'
       - 'src/main/localHost.js'
@@ -40,6 +43,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       desktop: ${{ steps.plan.outputs.desktop }}
       android: ${{ steps.plan.outputs.android }}
+      manifest_signature: ${{ steps.plan.outputs.manifest_signature }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -61,6 +65,7 @@ jobs:
             node scripts/release-ancestry.js HEAD refs/remotes/origin/main
           fi
           echo "signed=$REQUEST_SIGNED" >> "$GITHUB_OUTPUT"
+          node -e "const r=require('./release.json'), selected=r.releasePlatforms.some(p=>p==='linux'||p==='darwin'); require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'manifest_signature='+(selected && process.env.REQUEST_SIGNED==='true')+'\n')"
           node -e "require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'version='+require('./release.json').version+'\n')"
           node -e "const r=require('./release.json'), t=require('./scripts/release-targets'), s=process.env.REQUEST_SIGNED==='true'; require('fs').appendFileSync(process.env.GITHUB_OUTPUT, 'desktop='+JSON.stringify(t.desktopMatrix(r,s))+'\nandroid='+t.platforms(r,s).includes('android')+'\n')"
   validation:
@@ -201,8 +206,7 @@ jobs:
     needs: [plan, validation, desktop, android]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.validation.result == 'success' || needs.validation.result == 'skipped') && (needs.desktop.result == 'success' || needs.desktop.result == 'skipped') && (needs.android.result == 'success' || needs.android.result == 'skipped') }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    environment: ${{ needs.plan.outputs.manifest_signature == 'true' && 'release-signing' || 'preview' }}
     env:
       TOTE_SIGNED_RELEASE: ${{ needs.plan.outputs.signed }}
     steps:
@@ -218,13 +222,40 @@ jobs:
           path: release-artifacts
           merge-multiple: true
       - run: node scripts/release-assets.js manifest release-artifacts
+      - name: Sign the verified release manifest with the project identity
+        if: needs.plan.outputs.manifest_signature == 'true'
+        env:
+          MAC_PROJECT_P12: ${{ secrets.MAC_PROJECT_P12 }}
+          MAC_PROJECT_PASSWORD: ${{ secrets.MAC_PROJECT_PASSWORD }}
+        run: node scripts/sign-release-manifest.js sign release-artifacts
+      - if: needs.plan.outputs.manifest_signature == 'true'
+        run: node scripts/sign-release-manifest.js verify release-artifacts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: complete-release-bundle
           path: release-artifacts/
           retention-days: 7
+  draft:
+    needs: [plan, assemble]
+    if: ${{ !cancelled() && needs.assemble.result == 'success' && startsWith(github.ref, 'refs/tags/v') && needs.plan.outputs.signed == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: complete-release-bundle
+          path: release-artifacts
+      - if: needs.plan.outputs.manifest_signature == 'true'
+        run: node scripts/sign-release-manifest.js verify release-artifacts
+      - run: cd release-artifacts && sha256sum -c SHA256SUMS
       - name: Create draft release for a signed version tag
-        if: startsWith(github.ref, 'refs/tags/v') && needs.plan.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}

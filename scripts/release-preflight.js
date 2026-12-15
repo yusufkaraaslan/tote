@@ -5,12 +5,12 @@ const { check } = require('./release-version');
 const { productionPlatforms } = require('./release-targets');
 const REPO = 'yusufkaraaslan/tote';
 const PLATFORM_SECRETS = {
-  linux: [],
+  linux: ['MAC_PROJECT_P12', 'MAC_PROJECT_PASSWORD'],
   darwin: ['MAC_PROJECT_P12', 'MAC_PROJECT_PASSWORD'],
   win32: ['WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD'],
   android: ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'],
 };
-const SIGNING_SECRETS = Object.values(PLATFORM_SECRETS).flat();
+const SIGNING_SECRETS = [...new Set(Object.values(PLATFORM_SECRETS).flat())];
 const MANUAL = [
   'Verify selected-platform signatures and the Android signing transition from the existing installation.',
   'Record real provider login, OAuth, PDF/download and native Downloads-bridge checks.',
@@ -21,7 +21,7 @@ const MANUAL = [
 async function inspect({ sha, dirty, release, api }) {
   if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid candidate commit');
   const targets = productionPlatforms(release);
-  const requiredSecrets = targets.flatMap(p => PLATFORM_SECRETS[p]);
+  const requiredSecrets = [...new Set(targets.flatMap(p => PLATFORM_SECRETS[p]))];
   const report = { version: release.version, platforms: targets, commit: sha, checkedAt: new Date().toISOString(), checks: [], manualVerification: MANUAL };
   const add = (name, ok, detail) => report.checks.push({ name, status: ok ? 'pass' : 'blocked', detail });
   const read = async (name, endpoint, evaluate) => {

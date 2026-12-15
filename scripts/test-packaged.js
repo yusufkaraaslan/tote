@@ -13,6 +13,7 @@ if(!process.env.TOTE_PACKAGED_ASAR) {
  assert.equal(require(path.join(asar,'package.json')).version,expected);
  assert.equal(require(path.join(asar,'release.json')).version,expected);
  assert(fs.existsSync(path.join(asar,'src/renderer/vendor/xterm.js')));
+ assert(require(path.join(asar,'src/main/releaseSignature')).projectKey.asymmetricKeyDetails.modulusLength >= 3072);
  // Advisory-bearing build tools must never become runtime dependencies.
  for(const name of ['glob','tar','axe-core','picomatch','minimatch','tinyglobby','node-gyp','app-builder-lib'])
   assert(!fs.existsSync(path.join(asar,'node_modules',name)),`Build-only dependency shipped: ${name}`);

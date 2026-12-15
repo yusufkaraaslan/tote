@@ -16,4 +16,4 @@ if(process.platform==='darwin'){
 }else if(process.platform==='win32'){
  const files=[path.join(dist,'win-unpacked/Tote.exe'),...fs.readdirSync(dist).filter(n=>n.endsWith('.exe')).map(n=>path.join(dist,n))];
  for(const file of files)execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',"if ((Get-AuthenticodeSignature -LiteralPath $env:TOTE_VERIFY_FILE).Status -ne 'Valid') { throw 'Invalid Authenticode signature' }"],{env:{...process.env,TOTE_VERIFY_FILE:file},stdio:'inherit'});
-}else console.log('Linux artifacts are covered by SHA256SUMS; no platform code-signing identity is claimed.');
+}else console.log('Linux artifact hashes will be signed during release manifest assembly.');

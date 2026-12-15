@@ -19,9 +19,13 @@ test('preflight distinguishes preparation from successful signing and publicatio
   assert.match(summary(report), /not publication approval/);
   assert(report.manualVerification.some(s => s.includes('signed installed-app upgrades')));
 });
-test('Linux and Android preparation does not require macOS or Windows secrets', async () => {
+test('Linux releases require the project signature even when only Android accompanies them', async () => {
   const data = fixture(), secretData = data['/environments/release-signing/secrets?per_page=100'];
   secretData.secrets = secretData.secrets.filter(s => s.name.startsWith('ANDROID_'));
+  secretData.total_count = secretData.secrets.length;
+  assert.equal((await inspectFixture(data, { release: { ...release, releasePlatforms: ['linux', 'android'] } })).readyForSignedBuild, false);
+  assert.equal((await inspectFixture(data, { release: { ...release, releasePlatforms: ['android'] } })).readyForSignedBuild, true);
+  secretData.secrets.push({ name: 'MAC_PROJECT_P12' }, { name: 'MAC_PROJECT_PASSWORD' });
   secretData.total_count = secretData.secrets.length;
   assert.equal((await inspectFixture(data, { release: { ...release, releasePlatforms: ['linux', 'android'] } })).readyForSignedBuild, true);
   assert.equal((await inspectFixture(data, { release: { ...release, releasePlatforms: ['linux', 'darwin', 'win32', 'android'] } })).readyForSignedBuild, false);

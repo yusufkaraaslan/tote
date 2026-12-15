@@ -5,6 +5,17 @@ const { EventEmitter } = require('node:events');
 const U = require('../src/shared/updates');
 const { SelfUpdater, allowedURL, download, replaceAppImage } = require('../src/main/selfUpdate');
 const { createGuard } = require('../src/main/updateGuard');
+const { signatureInput, signatureFile, projectKey, verifyManifest } = require('../src/main/releaseSignature');
+const { publicKey:signingKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength:2048 });
+function signed(bytes) {
+  return crypto.sign('sha256', signatureInput(bytes), { key:privateKey,
+    padding:crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength:crypto.constants.RSA_PSS_SALTLEN_DIGEST });
+}
+function fixtureDownload(url, options, m) {
+  const bytes = Buffer.from(JSON.stringify(m));
+  const data = url.endsWith(signatureFile) ? signed(bytes) : url.endsWith('.json') ? bytes : payload;
+  return download(url, { ...options, get:async () => Readable.from([data]) });
+}
 const payload = Buffer.from('fixture executable — never launched');
 const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
 const manifest = () => ({ updateSchema:1, signed:true, version:'0.6.0', protocol:1, releasePlatforms:['linux','android'], androidVersionCode:12, androidMinSdkVersion:33,
@@ -13,8 +24,8 @@ const policy = { current:'0.5.0',latest:'0.6.0',platform:'linux',arch:'x64',prot
 function fixture() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'tote-updater-'))), target = path.join(root,'Tote.AppImage');
   fs.writeFileSync(target,'old executable', {mode:0o700});
-  const fetch = async (url, options) => download(url, {...options,get:async()=>Readable.from([url.endsWith('.json') ? Buffer.from(JSON.stringify(manifest())) : payload])});
-  const updater = new SelfUpdater({dir:path.join(root,'cache'),target,...policy,check:async()=>({available:true,latest:'0.6.0'}),fetch});
+  const fetch = (url, options) => fixtureDownload(url, options, manifest());
+  const updater = new SelfUpdater({dir:path.join(root,'cache'),target,...policy,signingKey,check:async()=>({available:true,latest:'0.6.0'}),fetch});
   return { root,target,updater,close:()=>fs.rmSync(root,{recursive:true,force:true}) };
 }
 test('manifest pins exact version, protocol, production status, architecture, size and digest', () => {
@@ -153,11 +164,11 @@ test('automatic checks stage once and apply offline on the next launch of the sa
     f.updater.fetch = (...args) => { fetches++; return fetch(...args); };
     await f.updater.checkAutomatically();
     await f.updater.checkAutomatically();
-    assert.equal(fetches, 2, 'one manifest and one package');
+    assert.equal(fetches, 3, 'one manifest, one signature and one package');
     assert.equal(f.updater.status().phase, 'ready');
     assert.equal(fs.readFileSync(f.target, 'utf8'), 'old executable');
 
-    const reopen = target => new SelfUpdater({ ...policy, target, dir:f.updater.dir,
+    const reopen = target => new SelfUpdater({ ...policy, signingKey, target, dir:f.updater.dir,
       check:() => assert.fail('next-launch install must work offline') });
     const other = path.join(f.root, 'other.AppImage');
     fs.copyFileSync(f.target, other);
@@ -266,9 +277,9 @@ test('Mac uses a matching release ZIP and hands only the reverified local file t
     for (const arch of ['arm64','x64']) {
       updater.arch = arch;
       updater.fetch = (url, options) => {
-        const metadata = url.endsWith('release-manifest.json');
+        const metadata = url.endsWith('release-manifest.json') || url.endsWith(signatureFile);
         if (!metadata) assert.equal(url,U.assetURL(mac.version,U.macArchiveName(mac.version,arch)));
-        return download(url,{...options,get:async()=>Readable.from([metadata ? Buffer.from(JSON.stringify(mac)) : payload])});
+        return fixtureDownload(url, options, mac);
       };
       await updater.start();
       updater.state = { phase:'idle' };
@@ -316,4 +327,89 @@ test('a native Mac signature failure allows a retry and a changed window blocks 
     assert.equal(native.listenerCount('error'),0);
     assert.equal(app.listenerCount('quit'),0);
   } finally { f.close(); }
+});
+
+test('the pinned key, exact manifest bytes and signing context are required before downloading a package', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const fetch = f.updater.fetch;
+  const bytes = Buffer.from(JSON.stringify(manifest()));
+  const proof = signed(bytes);
+  assert.equal(projectKey.asymmetricKeyType, 'rsa');
+  assert(projectKey.asymmetricKeyDetails.modulusLength >= 3072);
+  assert.throws(() => verifyManifest(bytes, proof), /signature/);
+  assert.throws(() => verifyManifest(Buffer.concat([bytes,Buffer.from('\n')]), proof, signingKey), /signature/);
+  assert.throws(() => verifyManifest(bytes, crypto.sign('sha256', bytes, { key:privateKey,
+    padding:crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength:crypto.constants.RSA_PSS_SALTLEN_DIGEST }), signingKey), /signature/);
+
+  for (const fault of ['truncated','oversized','missing','different manifest','wrong publisher']) {
+    const urls = [];
+    f.updater.signingKey = fault === 'wrong publisher' ? projectKey : signingKey;
+    f.updater.fetch = async (url, options) => {
+      urls.push(url);
+      if (!url.endsWith(signatureFile)) return fetch(url, options);
+      if (fault === 'missing') throw Error('missing signature');
+      if (fault === 'different manifest') return fixtureDownload(url, options, { ...manifest(), extra:true });
+      if (fault === 'oversized') return download(url, { ...options, get:async () => Readable.from([Buffer.alloc(1025)]) });
+      return { bytes:fault === 'truncated' ? proof.subarray(1) : proof };
+    };
+    await assert.rejects(f.updater.start(), /signature|size/);
+    assert.deepEqual(urls, ['release-manifest.json',signatureFile].map(name => U.assetURL('0.6.0',name)));
+    assert(!fs.existsSync(path.join(f.updater.dir, 'artifact')));
+  }
+});
+
+test('offline install rejects unsigned legacy data and a replaced cache, including a replacement digest', async t => {
+  const f = fixture();
+  t.after(f.close);
+  await f.updater.start();
+  const metadata = path.join(f.updater.dir, 'manifest.json');
+  const saved = JSON.parse(fs.readFileSync(metadata,'utf8'));
+  const replacement = Buffer.from('different package');
+  const modified = manifest();
+  modified.files[0].sha256 = crypto.createHash('sha256').update(replacement).digest('hex');
+  modified.files[0].size = replacement.length;
+  fs.writeFileSync(path.join(f.updater.dir, 'artifact'), replacement);
+  for (const value of [{ ...modified, downloadedFor:saved.downloadedFor },
+    { ...saved, signature:'' }, { ...saved, manifest:Buffer.from(JSON.stringify(modified)).toString('base64') }]) {
+    fs.writeFileSync(metadata, JSON.stringify(value));
+    assert.equal(await f.updater.installOnLaunch(() => assert.fail('unsafe relaunch')), false);
+    assert.equal((await f.updater.restore()).phase,'idle');
+    await assert.rejects(f.updater.install(() => assert.fail('must verify first')), /signature/);
+    assert.equal(fs.readFileSync(f.target, 'utf8'), 'old executable');
+  }
+});
+
+test('assembly signs only production artifacts with the expected project identity', { skip:process.platform !== 'linux' }, t => {
+  const { execFileSync } = require('node:child_process');
+  const { signManifest, checkFiles } = require('./sign-release-manifest');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-disposable-key-'));
+  t.after(() => fs.rmSync(root, { recursive:true, force:true }));
+  const openssl = args => execFileSync('openssl', args, { cwd:root, stdio:'pipe' });
+  openssl(['req','-x509','-newkey','rsa:2048','-noenc','-days','1','-subj','/CN=Tote disposable fixture',
+    '-keyout','fixture.key','-out','fixture.crt']);
+  const password = crypto.randomUUID();
+  const key = new crypto.X509Certificate(fs.readFileSync(path.join(root,'fixture.crt'))).publicKey;
+  const m = manifest();
+  const bytes = Buffer.from(JSON.stringify(m));
+  const release = { ...m };
+  const file = path.join(root, m.files[0].name);
+  const checksums = path.join(root, 'SHA256SUMS');
+  fs.writeFileSync(file, payload);
+  fs.writeFileSync(checksums, `${sha256}  ${m.files[0].name}\n`);
+  checkFiles(root, m);
+  fs.writeFileSync(checksums, 'unexpected');
+  assert.throws(() => checkFiles(root, m), /Checksums differ/);
+  fs.writeFileSync(file, Buffer.alloc(payload.length));
+  assert.throws(() => checkFiles(root, m), /Package differs/);
+  for (const args of [[], ['-keypbe','PBE-SHA1-3DES','-certpbe','PBE-SHA1-3DES','-macalg','sha1']]) {
+    const pkcs12 = openssl(['pkcs12','-export','-inkey','fixture.key','-in','fixture.crt','-passout','pass:'+password,...args]);
+    const options = { key, pkcs12, password, release };
+    assert.deepEqual(verifyManifest(bytes, signManifest(bytes, options), key), m);
+    assert.throws(() => signManifest(bytes, { ...options,key:projectKey }), /signature/);
+    assert.throws(() => signManifest(bytes, { ...options,password:'incorrect' }),
+      error => /signing failed/.test(error.message) && !error.message.includes(password));
+    assert.throws(() => signManifest(Buffer.from(JSON.stringify({ ...m, signed:false })), options), /unexpected/);
+    assert.throws(() => signManifest(Buffer.from(JSON.stringify({ ...m, files:[] })), options), /package/);
+  }
 });

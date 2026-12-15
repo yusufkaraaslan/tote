@@ -6,7 +6,7 @@ const path = require('node:path');
 const { X509Certificate } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
-const publicCertificate = path.join(__dirname, 'mac-release-cert.pem');
+const { publicCertificate } = require('../src/main/releaseSignature');
 
 function certificateHash(cert) {
   return new X509Certificate(fs.readFileSync(cert)).fingerprint.replaceAll(':','');

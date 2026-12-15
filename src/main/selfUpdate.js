@@ -7,6 +7,7 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const U = require('../shared/updates');
 const { checker } = require('./updates');
+const { projectKey, manifestLimit, signatureLimit, signatureFile, verifyManifest } = require('./releaseSignature');
 
 function allowedURL(value) {
   const u = new URL(value);
@@ -46,7 +47,7 @@ async function download(url, { file, limit, signal, progress = () => {}, get = r
   else {
     await pipeline(res, meter, async source => { for await (const chunk of source) chunks.push(chunk); }, { signal });
   }
-  return { size, sha256:hash.digest('hex'), text:file ? undefined : Buffer.concat(chunks).toString('utf8') };
+  return { size, sha256:hash.digest('hex'), bytes:file ? undefined : Buffer.concat(chunks) };
 }
 async function verify(file, artifact) {
   const stat = await fs.promises.lstat(file);
@@ -103,7 +104,8 @@ async function replaceAppImage(target, staged, artifact, assertGuard = () => {})
   }
 }
 class SelfUpdater {
-  constructor({ dir, current, protocol, arch = process.arch, platform = 'linux', installMac, target, check = checker(), fetch = download }) {
+  constructor({ dir, current, protocol, arch = process.arch, platform = 'linux', installMac, target, check = checker(), fetch = download, signingKey = projectKey }) {
+    this.signingKey = signingKey;
     Object.assign(this, { dir, current, protocol, arch, platform, installMac, target, check, fetch });
     this.state = { phase:'idle' }; this.busy = false;
   }
@@ -124,10 +126,21 @@ class SelfUpdater {
   }
   async metadata() {
     const metadata = path.join(this.dir,'manifest.json');
-    if ((await fs.promises.lstat(metadata)).size > 80 * 1024) throw Error('Invalid saved update metadata.');
-    const m = JSON.parse(await fs.promises.readFile(metadata, 'utf8'));
+    const stat = await fs.promises.lstat(metadata);
+    if (!stat.isFile() || stat.size > 100 * 1024) throw Error('Invalid saved update metadata.');
+    const saved = JSON.parse(await fs.promises.readFile(metadata, 'utf8'));
+    // A preview, a legacy unsigned cache or an edited manifest is never enough
+    // to launch a package, even if its local checksum was changed to match.
+    const decode = value => {
+      if (typeof value === 'string') {
+        const bytes = Buffer.from(value, 'base64');
+        if (bytes.toString('base64') === value) return bytes;
+      }
+      throw Error('Update signature missing or damaged. Download again.');
+    };
+    const m = verifyManifest(decode(saved.manifest), decode(saved.signature), this.signingKey);
     const a = U.artifact(m, { current:this.current, latest:m.version, platform:this.platform, arch:this.arch, protocol:this.protocol });
-    return { manifest:m, artifact:a };
+    return { manifest:{ ...m, downloadedFor:saved.downloadedFor }, artifact:a };
   }
   async prepared() {
     const saved = await this.metadata();
@@ -177,8 +190,9 @@ class SelfUpdater {
       for (const name of ['partial','manifest.json','manifest.tmp','artifact']) fs.rmSync(path.join(this.dir,name), { force:true });
       const r = release || await this.check(this.current, { fresh: true });
       if (!r.available) throw Error('No newer stable release is available.');
-      const raw = await this.fetch(U.assetURL(r.latest,'release-manifest.json'), { limit:65536, signal });
-      const m = JSON.parse(raw.text);
+      const raw = await this.fetch(U.assetURL(r.latest,'release-manifest.json'), { limit:manifestLimit, signal });
+      const proof = await this.fetch(U.assetURL(r.latest,signatureFile), { limit:signatureLimit, signal });
+      const m = verifyManifest(raw.bytes, proof.bytes, this.signingKey);
       const a = U.artifact(m, { current:this.current, latest:r.latest, platform:this.platform, arch:this.arch, protocol:this.protocol });
       this.state.version = m.version; this.state.total = a.size;
       const actual = await this.fetch(a.url, { file:partial, limit:a.size, signal, progress:received => { this.state.received = received; } });
@@ -186,7 +200,8 @@ class SelfUpdater {
       signal.throwIfAborted();
       fs.renameSync(partial, path.join(this.dir,'artifact'));
       const downloadedFor = { target:this.target, version:this.current };
-      fs.writeFileSync(path.join(this.dir,'manifest.tmp'), JSON.stringify({ ...m, downloadedFor }), { mode:0o600 });
+      const saved = { manifest:raw.bytes.toString('base64'), signature:proof.bytes.toString('base64'), downloadedFor };
+      fs.writeFileSync(path.join(this.dir,'manifest.tmp'), JSON.stringify(saved), { flag:'wx', mode:0o600 });
       fs.renameSync(path.join(this.dir,'manifest.tmp'), path.join(this.dir,'manifest.json'));
       this.state = { phase:'ready', version:m.version };
       return this.status();

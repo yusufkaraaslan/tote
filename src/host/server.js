@@ -92,10 +92,14 @@ class DeviceServer {
           send({ t: 'hello', v: P.VERSION, role: 'host', device: this.device, tote: this.tote, error: bad });
           return transport.stop(4002, bad.slice(0, 120));
         }
-        // A discovery probe only wants to know Tote is here and which version:
-        // answered, and never made a viewer (which would arm a watcher here).
+        // An authenticated probe never becomes a viewer or arms a watcher.
         if (msg.role === 'probe') {
-          send(P.hello('host', this.device, this.tote));
+          const hello = P.hello('host', this.device, this.tote);
+          if (msg.inbox === 1 && this.allowedMethod('ops:snapshot') && this.host.operations) {
+            try { hello.inbox = this.host.operations.preview(!!auth.readOnly); }
+            catch { /* keep discovery working, mark the preview unavailable */ }
+          }
+          send(hello);
           return transport.stop(1000, 'probe answered');
         }
         clearTimeout(helloTimer);

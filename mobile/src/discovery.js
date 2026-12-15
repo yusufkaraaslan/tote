@@ -36,14 +36,14 @@ export class ComputerSearch {
     this.onProgress(this.running.size + this.queue.length);
   }
   async probe(candidate, epoch) {
-    const c = new DeviceClient({ socketFactory:this.socketFactory, role:'probe', helloTimeout:this.helloTimeout });
+    const c = new DeviceClient({ socketFactory:this.socketFactory, role:'probe', inbox:true, helloTimeout:this.helloTimeout });
     this.running.add(c);
     try {
       const hello = await c.connect(candidate.address, candidate.port);
       if (epoch === this.epoch) {
         this.verified.add(candidate.address+':'+candidate.port);
         const { peers, ...host } = candidate;
-        this.onVerified({ ...host, name:hello.device || candidate.name, version:hello.tote });
+        this.onVerified({ ...host, name:hello.device || candidate.name, version:hello.tote, inbox:hello.inbox });
         // Directory hints become usable only after their sender was verified.
         for (const peer of peers) this.add(peer);
       }

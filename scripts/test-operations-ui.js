@@ -1,0 +1,161 @@
+// An isolated two-host Inbox. Deliberately reuse a terminal id and group id
+// on each host. The phone speaks its real WebSocket protocol over loopback.
+const {app,BrowserWindow,ipcMain} = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const {Host} = require('../src/host/host');
+const {DeviceServer} = require('../src/host/server');
+const {ConfigStore} = require('../src/main/config');
+const {WorkspaceManager} = require('../src/main/workspace');
+const Signals = require('../src/host/signals');
+const root = path.join(__dirname,'..');
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'tote-inbox-'));
+app.setPath('userData', path.join(scratch,'profiles'));
+const preload = path.join(scratch,'preload.js');
+const names = [...new Set([...fs.readFileSync(path.join(root,'src/preload/preload.js'),'utf8').matchAll(/^\s*(\w+):\s*(?:\(|[a-zA-Z])/gm)].map(m => m[1]))];
+fs.writeFileSync(preload, `
+const {contextBridge,ipcRenderer} = require('electron');
+const api = Object.fromEntries(${JSON.stringify(names)}.map(name => [name,name.startsWith('on')?()=>{}:(...args)=>ipcRenderer.invoke('fixture',name,args)]));
+api.onPtyData = cb => ipcRenderer.on('pty:data',(_e,p,key)=>cb(p.id,p.data,key,!!p.replay,p));
+contextBridge.exposeInMainWorld('tote',api);
+`);
+const writes = [], resizes = [], spawns = [], errors = [], notices = [];
+let win, selected = '', remoteUp = true, server, phone;
+const remote = {key:'studio',name:'Studio PC',address:'fixture',port:1};
+const sleep = ms => new Promise(r => setTimeout(r,ms));
+
+function make(key, space, entries) {
+  const directory = path.join(scratch,space);
+  fs.mkdirSync(directory);
+  const cfg = new ConfigStore({getPath:() => path.join(scratch,space+'-profile')});
+  cfg.saveWorkspaces({active:'a',list:[{id:'a',name:space,path:directory}]});
+  cfg.saveViews({a:{tabs:[],activeGroup:'group0',groups:entries.map(([id,title],i)=>({
+    id:'group'+i,name:title,focus:'leaf'+i,tree:{type:'leaf',kind:'term',id:'leaf'+i,ref:id},
+  }))}});
+  const workspace = new WorkspaceManager(cfg);
+  workspace.watchSpaces = async () => {};
+  const ptys = {
+    launch() { spawns.push(key); return spawns.length; },
+    write(id,data) { writes.push([key,id,data]); },
+    resize(id,cols,rows) { resizes.push([key,id,cols,rows]); },
+    kill() {},
+  };
+  const host = new Host({cfg,workspace,ptys,platform:{}});
+  host.addViewer({id:'desktop',send:(e,p) => {
+    if (e === 'pty:data' && win && !win.isDestroyed()) win.webContents.send(e,p,key);
+  }});
+  for (const [sid,title] of entries)
+    host.sessions.spawn({sid,meta:{wsId:'a',title},spec:{cols:120,rows:40},viewerId:'original'});
+  return host;
+}
+
+const local = make('','Website',[['same','Research'],['docs','Copy review']]);
+const peer = make('studio','Game prototype',[['tests','Build checks'],['same','Save migration'],['assets','Art review']]);
+const target = peer.sessions.map.get('same').meta;
+Signals.observe(target,'reply');
+const byKey = key => key ? peer : local;
+const call = (key,m,...args) => byKey(key).call(m,'desktop',args);
+ipcMain.handle('fixture',(_e,name,args) => {
+  switch(name) {
+    case 'opsSnapshot': return call(args[0],'ops:snapshot');
+    case 'opsAction': return call(args[1],'ops:action',args[0]);
+    case 'opsNotify': notices.push(args); return true;
+    case 'listWorkspaces': return call(args[0] ?? selected,'workspaces:list');
+    case 'getViewsSnapshot': return call(args[0],'views:snapshot');
+    case 'patchViews': return call(args[1],'views:patch',args[0]);
+    case 'ptyList': return call(args[0] ?? selected,'pty:list');
+    case 'ptyAttach': return call(args[2] ?? selected,'pty:attach',args[0],{readOnly:args[1]});
+    case 'ptyResize': if (args[3]) resizes.push(['claimed',...args]); return;
+    case 'ptySpawn': case 'ptyWrite': errors.push(name); return;
+    case 'deviceView': selected = args[0]?.key || ''; return selected ? {...remote,up:remoteUp} : null;
+    case 'devicesOpen': return [{...remote,up:remoteUp}];
+    case 'getSettings': return {setupDone:true,notifyAgents:true};
+    case 'getProviders': case 'tree': case 'listApps': case 'webProviders': case 'getCliProfiles': return [];
+    case 'ptyAvailable': return {ok:true};
+    default: return null;
+  }
+});
+const run = source => win.webContents.executeJavaScript(source,true);
+async function until(expr) {
+  for (let i=0;i<180;i++) { if (await run(expr)) return; await sleep(40); }
+  throw Error('Timed out — ' + expr + ' ' + JSON.stringify(errors) + ' ' + await run("document.getElementById('toasts').textContent"));
+}
+async function capture(name) {
+  if (!process.env.TOTE_UI_EVIDENCE) return;
+  win.showInactive();
+  await sleep(340);
+  fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,name+'.png'),(await win.webContents.capturePage()).toPNG());
+}
+async function test() {
+  const {DeviceClient} = await import('../mobile/src/client.js');
+  server = new DeviceServer({host:peer, device:'Studio PC', tote:require('../release.json').version,authorize:()=>({ok:true})});
+  await server.start({bind:'127.0.0.1',port:0});
+  for (const inbox of [false,true]) {
+    const probe = new DeviceClient({socketFactory:(_,port) => new (require('ws'))('ws://127.0.0.1:'+port),role:'probe',inbox});
+    const hello = await probe.connect('127.0.0.1',server.wss.address().port);
+    assert.equal(hello.inbox?.sessions.length,inbox ? 3 : undefined);
+    if (inbox) assert.equal(hello.inbox.sessions[0].attention.kind,'reply');
+    probe.close();
+  }
+  const connect = async () => {
+    const c = new DeviceClient({socketFactory:(_,port) => new (require('ws'))('ws://127.0.0.1:'+port)});
+    await c.connect('127.0.0.1',server.wss.address().port);
+    return c;
+  };
+  win = new BrowserWindow({width:1340,height:820,show:false,webPreferences:{preload,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+  win.webContents.on('console-message',(_e,l,m)=>{if (/Uncaught|ReferenceError|TypeError/.test(m)) errors.push(m);});
+  await win.loadFile(path.join(root,'src/renderer/index.html'));
+  await until("state.sliceLoaded && window.AgentCenter?.data.rows.length===5");
+  await run("document.getElementById('btn-inbox').click()");
+  await until("document.querySelectorAll('.open-agent').length===5");
+  assert.equal(await run("document.getElementById('needs-count').textContent"),'1');
+  assert.equal(notices.length,0,'startup does not repeat old notifications');
+  await capture('inbox');
+  await run("document.querySelector('.open-agent').click()");
+  await until("state.deviceKey==='studio' && tiles().id==='group1' && tiles().focus==='leaf1' && document.querySelector('#agent-inbox').hidden");
+  assert(await run("state.terms.get('same').pane.el!==state.slices.get('').terms.get('same').pane.el"));
+  assert.equal(resizes.length,0);
+  phone = await connect();
+  let snapshot = await phone.call('ops:snapshot');
+  assert.equal(snapshot.sessions.filter(s=>s.attention).length,1);
+  const {id,wsId,runId,attention} = snapshot.sessions.find(s=>s.attention);
+  const input = {id,wsId,runId,attentionId:attention.id,inputId:'phone_answer_1',data:'Support old saves.\r'};
+  await phone.call('pty:attach',[id]);
+  assert((await phone.call('pty:submit',[input])).accepted);
+  phone.close();
+  phone = await connect();
+  await phone.call('pty:attach',[id]);
+  await assert.rejects(phone.call('pty:submit',[input]),/already submitted/);
+  await run("AgentCenter.open();AgentCenter.refresh()");
+  assert(await run("document.querySelector('.ops-state').textContent.includes('Awaiting confirmation')"));
+  Signals.observe(target,'working');
+  await run("AgentCenter.refresh()");
+  assert(await run("document.querySelector('#needs-count').hidden"));
+  Signals.observe(target,'review');
+  await run("AgentCenter.refresh()"); await run("AgentCenter.refresh()");
+  assert.equal(notices.length,1);
+  assert.equal(notices[0][1],'review');
+  await run("document.querySelector('.ops-done').click()");
+  await until("document.getElementById('needs-count').hidden");
+  remoteUp = false;
+  await run('AgentCenter.refresh()');
+  assert(await run("document.getElementById('inbox-summary').textContent.includes('offline')"));
+  assert.equal(await run("document.querySelectorAll('.open-agent:disabled').length"),3);
+  assert.equal(await run("document.getElementById('needs-count').textContent"),'!');
+  await capture('offline');
+  assert.equal(writes.length,1); assert.equal(writes[0][0],'studio');
+  assert.equal(spawns.length,5); assert.equal(resizes.length,0);
+  await run('Promise.all([...layoutSyncs.values()].map(sync=>sync.flush()))');
+  assert.deepEqual(errors,[]);
+  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, private notification, review and offline status.');
+}
+app.whenReady().then(test).then(()=>finish(0),e=>{console.error(e);finish(1);});
+function finish(code) {
+  if (win && !win.isDestroyed()) win.destroy();
+  phone?.close();
+  server?.stop();
+  local.sessions.killWhere(()=>true); peer.sessions.killWhere(()=>true);
+  fs.rmSync(scratch,{force:true,recursive:true});
+  app.exit(code);
+}
+setTimeout(()=>finish(1),50000).unref();

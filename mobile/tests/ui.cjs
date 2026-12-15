@@ -14,7 +14,7 @@ app.whenReady().then(async()=>{
    target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[touch]}));
   }
  })()`);
- async function until(code){for(let i=0;i<100;i++){if(await run(code))return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+code);}
+ async function until(code,attempts=100){for(let i=0;i<attempts;i++){if(await run(code))return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+code);}
  const select=async(id,value)=>{
   const kind={spaces:'space',groups:'group',panes:'pane'}[id];
   await run("document.querySelector('#nav-toggle').click()");
@@ -54,7 +54,16 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#diagnostics-close').click()");
   assert.equal(await run("document.querySelector('#manual-setup').open"),false);
   assert(await run("testCalls.some(c=>c.t==='hello'&&c.role==='probe')"));
-  await run("document.querySelectorAll('#devices .connect')[1].click()");
+  await until("document.querySelector('#inbox-count').textContent==='1 to check'");
+  assert.match(await run("document.querySelector('#inbox-attention').textContent"),/CodexNeeds replyWork · Test server/);
+  assert.equal(await run("localStorage.getItem('tote.devices').includes('question-a')"),false);
+  if (process.env.TOTE_UI_EVIDENCE) await new Promise(r=>setTimeout(r,200));
+  if (process.env.TOTE_UI_EVIDENCE) fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'phone-inbox.png'),(await win.webContents.capturePage()).toPNG());
+  await run("testState.offline=true;document.querySelector('#scan').click()");
+  await until("document.querySelector('#inbox-warning').textContent.includes('Status unknown · Test server') && document.querySelector('#inbox-sessions button:disabled')");
+  await run("testState.offline=false;document.querySelector('#scan').click()");
+  await until("document.querySelector('#inbox-attention button:enabled')");
+  await run("document.querySelector('#inbox-attention button').click()");
   await until("document.querySelectorAll('.nav-group').length===2 && document.querySelector('#workspace').dataset.ready==='true'");
   assert.equal(await run("document.querySelector('#workspace').dataset.group"),'build');
   await run("document.querySelector('#draft').value='Keep this unsent draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#open-web').click()");
@@ -165,11 +174,14 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#stop-voice').click()");await until("!document.querySelector('#recording').open && window.testState.keyboards===1");
   assert.match(await run("document.querySelector('#draft').value"),/draft A\nKeep the desktop/);
   assert.equal(await run("document.activeElement.id"),'draft');
-  assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),0,'voice never auto-sends');
+  assert.equal(await run("testCalls.filter(c=>['pty:write','pty:submit'].includes(c.m)).length"),0,'voice never auto-sends');
   await run("document.querySelector('#mic').click()");await until("document.querySelector('#recording').open");await run("document.querySelector('#cancel-voice').click()");
   assert.match(await run("document.querySelector('#draft').value"),/draft A/);
   await run("document.querySelector('#composer').requestSubmit()");await until("document.querySelector('#draft').value===''");
-  assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),1);
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),1);
+  assert.deepEqual(await run("testCalls.find(c=>c.m==='pty:submit').a.map(({id,wsId,runId,attentionId})=>[id,wsId,runId,attentionId])"),
+    [['s1','work','run-s1','question-a']]);
+  await until("document.querySelector('#request-status').textContent.includes('Awaiting confirmation')");
   await until("terminalText().includes('REPLY draft A')");
   await run("document.querySelector('#more').click();document.querySelector('#open-diagnostics').click()");
   await until("!document.querySelector('#diagnostics-save').disabled");
@@ -198,7 +210,7 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#take-control').click()");
   await until("!document.querySelector('#send').disabled");
   assert.equal(await run("document.querySelector('#draft').value"),'offline draft');
-  assert.equal(await run("testCalls.filter(c=>c.m==='pty:write').length"),1,'no input replay');
+  assert.equal(await run("testCalls.filter(c=>['pty:write','pty:submit'].includes(c.m)).length"),1,'no input replay');
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:resize'||c.m==='views:save').length"),0);
   await require('./files-ui.cjs')({win,run,until});
   await select('groups','review');await until("!document.querySelector('#terminal-scroll').hidden");
@@ -291,14 +303,14 @@ app.whenReady().then(async()=>{
   await swipe(-180);
   await until("terminalViewport().top===terminalViewport().bottom");
   const historyWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
-  assert.equal(historyWrites,1,'swiping local history never sends terminal input');
+  assert.equal(historyWrites,0,'swiping local history never sends terminal input');
   await run("document.querySelector('#draft').value='Keep this draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#toggle-keys').click()");
   const arrows = ['up','down','left','right'];
   const shortcuts = [...arrows, ...arrows.map(k=>'shift-'+k)];
   assert(await run("getComputedStyle(document.querySelector('#keys')).overflowX==='auto' && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=48 && b.offsetHeight>=48) && document.querySelector('#keys').offsetHeight<=52"),'shortcut targets fit a narrow phone');
   for(const key of shortcuts) await run(`document.querySelector('[data-key="${key}"]').click()`);
   assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites}).map(c=>c.a[0])`),
-    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data})),
+    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data,runId:'run-s1'})),
     'one plain or shifted arrow per tap goes to the attached terminal');
   assert.equal(await run("document.querySelector('#draft').value"),'Keep this draft');
   await run("document.querySelector('#toggle-keys').click()");
@@ -331,6 +343,26 @@ app.whenReady().then(async()=>{
   await run("emitOutput('s1','\\x1b[?1049l\\r\\nSHELL_RETURNED')");
   await until("!document.querySelector('#terminal-text').hidden && document.querySelector('#terminal-text').textContent.includes('SHELL_RETURNED')");
   assert.equal(await run("document.querySelector('#reading-mode').textContent"),'Wrap text');
+  // A lost receipt keeps the draft without automatically sending it again.
+  await run("testState.dropReceipt=true;document.querySelector('#composer').requestSubmit()");
+  await until("!document.querySelector('#connection-banner').hidden");
+  await until("document.querySelector('#connection-banner').hidden && !document.querySelector('#send').disabled",300);
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2);
+  assert.equal(await run("document.querySelector('#draft').value"),'Keep this draft');
+  await run("document.querySelector('#open-drafts').click()");
+  assert(await run("document.querySelector('#phone-drafts').textContent.includes('Delivery unconfirmed')"));
+  await run("document.querySelector('#drafts-close').click();window.replaceRun();window.dropConnection()");
+  await until("!document.querySelector('#home').hidden && document.querySelector('#inbox-attention button:enabled')",500);
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2);
+  await run("document.querySelector('#inbox-attention button').click()");
+  await until("document.querySelector('#workspace').dataset.ready==='true' && !document.querySelector('#workspace').hidden");
+  assert.equal(await run("document.querySelector('#draft').value"),'','new runs never inherit an old prompt');
+  await run("window.priorConfirm=window.confirm;window.confirm=()=>true;document.querySelector('#request-action').click()");
+  await until("document.querySelector('#request-action').textContent==='Mark for review'");
+  await run("document.querySelector('#request-action').click()");
+  await until("document.querySelector('#request-status').textContent.includes('Marked for review')");
+  await run("window.confirm=window.priorConfirm;void 0");
+  assert.equal(await run("testCalls.filter(c=>c.m==='pty:submit').length"),2,'acknowledgement and marking send no input');
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");

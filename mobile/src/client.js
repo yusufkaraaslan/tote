@@ -1,8 +1,8 @@
 import Updates from '../../src/shared/updates.js';
 // v1 JSON protocol. Transport injection keeps the native adapter out of tests.
 export class DeviceClient {
-  constructor({ socketFactory, onEvent = () => {}, onClose = () => {}, timeout = 90000, helloTimeout = 8000, role = 'viewer', maxPending = 64, maxFrames = 4096, maxOutput = 72 * 1024 * 1024, outputTimeout = 30000 }) {
-    Object.assign(this, { socketFactory, onEvent, onClose, timeout, helloTimeout, role });
+  constructor({ socketFactory, onEvent = () => {}, onClose = () => {}, timeout = 90000, helloTimeout = 8000, role = 'viewer', inbox = false, maxPending = 64, maxFrames = 4096, maxOutput = 72 * 1024 * 1024, outputTimeout = 30000 }) {
+    Object.assign(this, { socketFactory, onEvent, onClose, timeout, helloTimeout, role, inbox });
     this.pending = new Map(); this.seq = 0; this.ready = false; this.closed = false;
     Object.assign(this, { maxPending, maxFrames, maxOutput, outputTimeout });
     this.output = new Map(); this.outputBytes = 0; this.outputSeq = 0;
@@ -21,7 +21,7 @@ export class DeviceClient {
       const send = message => {
         try { Promise.resolve(socket.send(JSON.stringify(message))).catch(fail); } catch (e) { fail(e); }
       };
-      socket.onopen = () => send({ t: 'hello', v: 1, role: this.role, device: 'Tote Android', flow: 1 });
+      socket.onopen = () => send({ t: 'hello', v: 1, role: this.role, device: 'Tote Android', flow: 1, ...(this.inbox ? {inbox:1} : {}) });
       socket.onmessage = event => {
         if (this.closed) return;
         let msg;

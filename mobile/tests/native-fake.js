@@ -2,10 +2,11 @@ import { version } from '../package.json';
 const updateVersion = `${Number(version.split('.')[0])+1}.0.0`;
 const calls = window.testCalls = [];
 const state = window.testState = {ws:'work',activeSocket:null,speech:null,keyboards:0};
-const sessions=[{id:'s1',accessControl:true,wsId:'work',title:'Codex',alive:true,cols:100,rows:83},{id:'s2',wsId:'work',title:'Claude',alive:true,cols:80,rows:24}];
+const sessions=[{id:'s1',runId:'run-s1',kind:'agent',confirmedInput:true,attention:{id:'question-a',kind:'reply'},accessControl:true,wsId:'work',title:'Codex',alive:true,cols:100,rows:83},{id:'s2',wsId:'work',title:'Claude',alive:true,cols:80,rows:24}];
 const views={work:{activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'s1'}},{id:'review',name:'Review',tree:{type:'leaf',kind:'term',id:'l2',ref:'s2'}}]}};
 views.second={activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'previous-server-session'}}]};
 window.emitOutput=(id,data,grid={})=>state.activeSocket?.onmessage({data:JSON.stringify({t:'ev',e:'pty:data',p:{id,data,...grid}})});
+window.replaceRun=()=>{sessions[0].runId='replacement';};
 window.dropConnection=()=>state.activeSocket?.onclose();
 window.placePhoneSession=()=>{
  const s=sessions.at(-1),g=views[state.ws].groups[0];
@@ -24,7 +25,13 @@ export function socketFactory(url){
   const socket={send(raw){
     const m=JSON.parse(raw);calls.push(m);
     const emit=o=>queueMicrotask(()=>socket.onmessage({data:JSON.stringify(o)}));
-    if(m.t==='hello'){emit({t:'hello',v:1,role:'host',tote:version,device:url.includes('100.64.1.3')?'Test server':'Test host'});return;}
+    if(m.t==='hello'){
+      const server=url.includes('100.64.1.3');
+      if(m.role!=='probe')state.activeSocket=socket;
+      if(m.role==='probe' && server && state.offline){queueMicrotask(()=>socket.onerror({message:'offline'}));return;}
+      const inbox=m.role==='probe' && m.inbox===1 && server ? {version:1,spaces:[{id:'work',name:'Work'}],sessions:[sessions[0]]}:null;
+      emit({t:'hello',v:1,role:'host',tote:version,device:server?'Test server':'Test host',inbox});return;
+    }
     let r=null;
     switch(m.m){
       case 'workspaces:list':r={active:state.ws,list:[{id:'work',name:'Work'},{id:'second',name:'Second'},{id:'empty',name:'Empty'}]};break;
@@ -47,6 +54,12 @@ export function socketFactory(url){
         emit({t:'ev',e:'pty:data',p:{id,cols,rows,data:'',controlsSize:true}});
         break;
       }
+      case 'ops:action': sessions[0].attention=m.a[0].type==='mark'?{id:'manual',kind:'review',manual:true}:null;r={ok:true};break;
+      case 'pty:submit':
+        r={accepted:true,inputId:m.a[0].inputId};
+        if(sessions[0].attention)sessions[0].attention.sentAt=Date.now();
+        if(state.dropReceipt){state.dropReceipt=false;queueMicrotask(()=>socket.onclose());return;}
+        // fall through to emulate the echo
       case 'pty:write':emit({t:'ev',e:'pty:data',p:{id:m.a[0].id,data:'\r\nREPLY '+m.a[0].data}});break;
       case 'pty:kill': {
         if (state.killFail) { emit({t:'ret',id:m.id,ok:false,error:'Close failed'}); return; }
@@ -95,7 +108,7 @@ export function socketFactory(url){
     }
     emit({t:'ret',id:m.id,ok:true,r});
   },close(){}};
-  state.activeSocket=socket;setTimeout(()=>socket.onopen(),1);return socket;
+  setTimeout(()=>socket.onopen(),1);return socket;
 }
 export const Drafts={
   loadDrafts:async()=>state.vault || {revision:''},

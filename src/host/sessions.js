@@ -28,7 +28,11 @@ class Sessions {
   }
 
   list() {
-    return [...this.map.values()].map(s => ({ ...s.meta, viewers: new Set([...s.subs, ...s.pending.keys()]).size }));
+    return [...this.map.values()].map(s => {
+      s.signals?.drain(s.meta);
+      return {...s.meta, attention:s.meta.attention ? {...s.meta.attention} : null,
+        viewers:new Set([...s.subs,...s.pending.keys()]).size};
+    });
   }
 
   diagnostics(viewerId) {
@@ -46,7 +50,7 @@ class Sessions {
   // Start a pty for `spec` ({ file, args, cwd, cols, rows }). The creating
   // viewer is subscribed before the pty exists, so its first bytes -- a
   // host-key question, a Tailscale login URL -- cannot arrive unclaimed.
-  spawn({ sid, meta, spec, viewerId, onData, onExit }) {
+  spawn({ sid, meta, spec, viewerId, onData, onExit, signals = null }) {
     if (!SID.test(String(sid))) throw new Error('Bad session id: ' + sid);
     if (this.map.has(sid)) throw new Error('Session already exists: ' + sid);
     const cols = spec.cols || 80, rows = spec.rows || 24;
@@ -59,8 +63,10 @@ class Sessions {
     // See src/renderer/termreports.js.
     mirror.onData((reply) => { if (s.ptyId !== null) this.ptys.write(s.ptyId, reply); });
     const s = {
-      meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
-      ptyId: null, mirror, ser,
+      meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), startedAt:Date.now(),
+              agentSource:signals?.source, confirmedInput:true, alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
+      ptyId: null, mirror, ser, signals,
+      submitted:new Set(), pendingWrites:new Set(),
       subs: new Set(viewerId ? [viewerId] : []),
       pending: new Map(),    // viewerId -> token, cancels stale attach callbacks
       sizeOwner: viewerId || null,
@@ -82,6 +88,7 @@ class Sessions {
   onData(sid, data) {
     const s = this.map.get(sid);
     if (!s) return;
+    s.meta.lastOutputAt = Date.now();
     // Deliver only after parsing: writes, resize barriers and snapshots must
     // describe the same grid in every viewer, including a late attach.
     s.mirror.write(data, () => {
@@ -101,7 +108,11 @@ class Sessions {
   onExit(sid, exitCode) {
     const s = this.map.get(sid);
     if (!s) return;          // killed and forgotten already
+    s.signals?.drain(s.meta);
+    s.signals?.close();
     s.meta.alive = false;
+    s.meta.endedAt = Date.now();
+    s.meta.working = false;
     s.meta.exitCode = exitCode;
     s.ptyId = null;
     // A dead session stays listed, mirror and all, until a viewer closes its
@@ -136,9 +147,10 @@ class Sessions {
   // The empty write is a parser barrier. Earlier bytes are in the snapshot;
   // later writes deliver after subscribing. A detach/re-attach invalidates the
   // old callback so it cannot resurrect a disconnected viewer.
-  attach(sid, viewerId, readOnly = false) {
+  attach(sid, viewerId, readOnly = false, runId) {
     const s = this.map.get(sid);
     if (!s) throw new Error('No such session: ' + sid);
+    if (runId !== undefined && runId !== s.meta.runId) throw Error('The session changed. Open the new session explicitly.');
     const token = {};
     s.subs.delete(viewerId);
     s.pending.set(viewerId, token);
@@ -190,8 +202,47 @@ class Sessions {
     }
   }
 
-  write(sid, data, viewerId) {
+  // Submit is the acknowledged path for a whole composed message. Require
+  // the exact run and workspace through the parser barrier. Never enqueue
+  // input again on a reconnect, even if the previous receipt was lost.
+  submit(request, viewerId, beforeWrite) {
+    const {id,wsId,runId,data,inputId,attentionId} = request || {};
+    const s = this.map.get(id);
+    if (!s || !SID.test(inputId) || typeof inputId !== 'string' || inputId.length < 12 ||
+        typeof data !== 'string' || !data.length || Buffer.byteLength(data) > 262144)
+      throw Error('Invalid message or terminal. Check the destination and message size.');
+    const check = () => {
+      this.assertWritable(s,viewerId);
+      s.signals?.drain(s.meta);
+      if (this.map.get(id) !== s || !s.meta.alive || s.ptyId === null || s.meta.runId !== runId ||
+          s.meta.wsId !== wsId || (!s.subs.has(viewerId) && !s.pending.has(viewerId)))
+        throw Error('The terminal changed. Reopen it before sending.');
+      if (attentionId !== undefined && (s.meta.attention?.id ?? null) !== attentionId)
+        throw Error('The agent request changed. Review it before sending.');
+    };
+    check();
+    if (s.submitted.has(inputId)) throw Error('This message was already submitted. Check the terminal.');
+    if (s.pendingWrites.size >= 8) throw Error('Wait for pending terminal messages.');
+    s.submitted.add(inputId);
+    if (s.submitted.size > 512) s.submitted.delete(s.submitted.values().next().value);
+    return new Promise((resolve,reject) => {
+      s.pendingWrites.add(reject);
+      s.mirror.write('', () => {
+        if (!s.pendingWrites.delete(reject)) return;
+        try {
+          check();
+          beforeWrite?.(s);
+          if (this.ptys.write(s.ptyId,data) === false) throw Error('Terminal exited before the message was sent.');
+          if (s.meta.attention) s.meta.attention.sentAt = Date.now();
+          resolve({accepted:true,inputId});
+        } catch (error) { reject(error); }
+      });
+    });
+  }
+
+  write(sid, data, viewerId, runId) {
     const s = this.map.get(sid);
+    if (runId !== undefined && s?.meta.runId !== runId) throw Error('The terminal changed. Reopen it before sending.');
     this.assertWritable(s, viewerId);
     if (!s || s.ptyId === null) return;
     // A focus resize and its first keystroke travel together. Apply the
@@ -268,6 +319,9 @@ class Sessions {
     const s = this.map.get(sid);
     if (!s) return;
     this.map.delete(sid);
+    s.signals?.close();
+    for (const reject of s.pendingWrites) reject(Error('Terminal closed before delivery.'));
+    s.pendingWrites.clear();
     try { s.mirror.dispose(); } catch {}
   }
 }

@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('tote', {
   readClipboardText: () => ipcRenderer.invoke('clipboard:readText'),
   writeClipboardText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   // workspaces (spaces)
-  listWorkspaces: () => ipcRenderer.invoke('workspaces:list'),
+  listWorkspaces: (...device) => ipcRenderer.invoke('workspaces:list', ...device),
   addWorkspace: (name) => ipcRenderer.invoke('workspaces:add', name),
   setActiveWorkspace: (id) => ipcRenderer.invoke('workspaces:setActive', id),
   removeWorkspace: (id, runs) => ipcRenderer.invoke('workspaces:remove', id, runs),
@@ -116,6 +116,11 @@ contextBridge.exposeInMainWorld('tote', {
   setKeepAwake: (on) => ipcRenderer.invoke('device:setKeepAwake', on),
 
   // terminals -- host sessions, keyed by an id the renderer picks (see sessions.js)
+  opsSnapshot: key => ipcRenderer.invoke('ops:snapshot',key),
+  opsNotify: (target, reason) => ipcRenderer.invoke('inbox:notify',target,reason),
+  onInboxOpen: cb => ipcRenderer.on('inbox:open', (_e,target) => cb(target)),
+  opsAction: (request,key) => ipcRenderer.invoke('ops:action',request,key),
+  ptySubmit: (request,key) => ipcRenderer.invoke('pty:submit',request,key),
   ptyAvailable: () => ipcRenderer.invoke('pty:available'),
   ptySpawn: (sid, profileId, cols, rows) =>
     ipcRenderer.invoke('pty:spawn', { sid, profileId, cols, rows }),

@@ -3248,7 +3248,10 @@ function paneMenu(e, leafId) {
   menu.innerHTML = '';
   const lf = T.findLeaf(tiles().tree, leafId);
   const t = lf?.kind === 'term' && state.terms.get(lf.ref);
-  if (t) menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(t.term)));
+  if (t) {
+    menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(t.term)));
+    window.AgentCenter?.termMenu(t, menu);
+  }
   const accessAction = (label, mode) => {
     const button = document.createElement('button');
     button.className = 'ctx-item';
@@ -3360,6 +3363,10 @@ addEventListener('keydown', (e) => {
       e.preventDefault();
       $('#settings-modal').classList.add('hidden');
     }
+    return;
+  }
+  if (!$('#agent-inbox').hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); window.AgentCenter?.close(); }
     return;
   }
   // Plain Cmd/Ctrl+S. A new modifier shape in this listener -- MOD is Cmd+Alt
@@ -3774,6 +3781,7 @@ function renderSettings() {
   }
   if (!state.apps.length) aHost.appendChild(setRow('none yet', { sub: 'add one below' }).row);
 
+  window.AgentCenter?.settings();
   // behavior + device toggles
   $('#set-bridge').checked = state.settings.bridgeDownloads !== false;
   // Keep-awake belongs to the machine on screen -- including another one, whose
@@ -4301,7 +4309,10 @@ async function reconcileViews(key) {
 // Let the activating click establish its target before repairing pane focus.
 // Webview focus crosses processes: starting it during activation can otherwise
 // arrive after a click on the local service input and steal its focus back.
-tote.onWindowFocus(() => requestAnimationFrame(() => focusActivePaneContent({ claim: true })));
+tote.onWindowFocus(() => requestAnimationFrame(() => {
+  if ($('#agent-inbox').hidden && !document.querySelector('dialog[open]') && $('#settings-modal').classList.contains('hidden'))
+    focusActivePaneContent({claim:true});
+}));
 // A pane key pressed inside a web page, caught by main before the page saw it:
 // replay it through the same keydown listener as any other keystroke.
 tote.onWindowKey((k) => dispatchEvent(new KeyboardEvent('keydown', k)));
@@ -4336,6 +4347,7 @@ const viewerReady = (async function init() {
   if (state.device && !state.device.up) state.deviceDown = true;
   renderDeviceChip();
   await loadHostState();
+  window.AgentCenter?.start();
   renderOfflineBanner();
   if (state.settings.setupDone === false) {
     wizStep = 0;

@@ -14,6 +14,8 @@ const { execSync } = require('child_process');
 const Diagnostics = require('../shared/diagnostics');
 const { Sessions } = require('./sessions');
 const Documents = require('./documents');
+const Signals = require('./signals');
+const {Operations} = require('./operations');
 const { WebPanes } = require('./webPanes');
 const { Views } = require('./views');
 const { shellCommand } = require('../main/ptyManager');
@@ -50,6 +52,7 @@ class Host {
       const v = this.viewers.get(viewerId);
       if (v) v.send(ev, payload);
     });
+    this.operations = new Operations(this);
     this.methods = methods(this);
     this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
     this.uploads = new Map();   // upload id -> { dir, file, wsId, providerId }
@@ -436,21 +439,32 @@ function methods(host) {
         throw new Error(`${conn.host}: ${conn.message} — use the connect button in the files pane`);
       }
       const cwd = V.localCwd();
-      const { file, args } = shellCommand(profile, conn);
-      const run = host.sessions.spawn({
-        sid,
-        meta: { kind: 'agent', wsId: space.id, title: profile.name, profileId: profile.id,
-                cwd: conn ? conn.root : cwd, host: conn ? conn.host : null },
-        spec: { file, args, cwd, cols, rows },
-        viewerId: ctx.viewer.id,
-      });
+      if (W.space(space.id)?.path !== space.path || W.space(space.id)?.rootVersion !== space.rootVersion)
+        throw Error('The workspace changed. Check the folder and start the terminal again.');
+      let signals, signalsUnavailable = false;
+      try { signals = Signals.prepare(profile, cfg.getSettings(), conn); }
+      catch { signalsUnavailable = true; }
+      let run;
+      try {
+        const {file,args} = shellCommand(signals?.profile || profile, conn);
+        run = host.sessions.spawn({
+          sid, signals,
+          meta:{kind:'agent', wsId:space.id, title:profile.name, profileId:profile.id, signalsUnavailable,
+            cwd:conn ? conn.root : cwd, host:conn ? conn.host : null},
+          spec:{file,args,cwd,cols,rows,signalFile:signals?.file},
+          viewerId:ctx.viewer.id,
+        });
+      } catch (error) { signals?.close(); throw error; }
       return { id: sid, runId:run.runId, sizeSync: true, accessControl: true, workspace: space.name, cwd: conn ? conn.root : cwd, host: conn ? conn.host : null };
     },
+    'ops:snapshot': ctx => host.operations.snapshot(ctx),
+    'ops:action': (ctx, request) => host.operations.action(ctx,request),
+    'pty:submit': (ctx, request) => host.sessions.submit(request,ctx.viewer.id),
     'pty:list': () => host.sessions.list(),
-    'pty:attach': (ctx, sid, options) => host.sessions.attach(sid, ctx.viewer.id, options?.readOnly === true),
+    'pty:attach': (ctx, sid, options) => host.sessions.attach(sid, ctx.viewer.id, options?.readOnly === true, options?.runId),
     'pty:access': (ctx, { id, mode }) => host.sessions.setAccess(id, ctx.viewer.id, mode),
     'pty:detach': (ctx, { id }) => host.sessions.detach(id, ctx.viewer.id),
-    'pty:write': (ctx, { id, data }) => host.sessions.write(id, data, ctx.viewer.id),
+    'pty:write': (ctx, { id, data, runId }) => host.sessions.write(id, data, ctx.viewer.id, runId),
     'pty:resize': (ctx, { id, cols, rows, claim = true }) => host.sessions.resize(id, cols, rows, ctx.viewer.id, claim),
     'pty:stop': (ctx, items) => host.sessions.stop(items, ctx.viewer.id),
     'pty:kill': (ctx, { id }) => host.sessions.kill(id, ctx.viewer.id),

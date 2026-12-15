@@ -97,6 +97,15 @@ export function createRecovery(storage, {notice, now = Date.now, changed = () =>
   }
   return {
     init, setEnabled, edit, flush, discard, removeDevice,
+    // Keep an old run's unsent message in Drafts. A reused terminal id
+    // must never load it into a different process's composer.
+    retire(key) {
+      const previous = active.get(key);
+      if (!previous) return;
+      recovered.set(previous.id,previous);
+      active.delete(key);
+      changed();
+    },
     active:key => active.get(key),
     recovered() { prune(); return [...recovered.values()]; },
     status:() => ({enabled,broken,problem}),

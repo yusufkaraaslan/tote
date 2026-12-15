@@ -110,7 +110,7 @@ const preloadChannels = () =>
 const mainLiterals = () =>
   new Set([...read('src/main/main.js').matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]));
 const EVENTS = new Set([
-  'viewer:prepareClose','updates:guard','pty:data', 'pty:exit', 'workspace:changed', 'workspaces:changed', 'views:changed',
+  'inbox:open','viewer:prepareClose','updates:guard','pty:data', 'pty:exit', 'workspace:changed', 'workspaces:changed', 'views:changed',
                         'remote:state', 'workspace:swept', 'download:done', 'win:focus', 'win:key', 'devices:lost', 'devices:back', 'remote:auth']);
 
 describe('channels', () => {
@@ -378,6 +378,49 @@ describe('viewers', () => {
       h.host.addViewer({ id: 'reconnected', send: phone.send });
       await call('reconnected', 'pty:attach', id, { readOnly: true });
       await assert.rejects(call('reconnected', 'pty:kill', { id }), /read-only/);
+    } finally { h.cleanup(); }
+  });
+
+  test('a request survives a reply, reconnect and stale acknowledgment without replay, resize or respawn', async () => {
+    const h = hostHarness();
+    const viewer = id => h.host.addViewer({id,send() {}});
+    const call = (name,id,...args) => h.host.call(name,id,args);
+    try {
+      viewer('desk'); viewer('phone');
+      const {runId} = await call('pty:spawn','desk',{sid:'agent',profileId:'sh',cols:132,rows:32});
+      const meta = h.host.sessions.map.get('agent').meta;
+      const report = event => require('../src/host/signals').observe(meta,event);
+      const row = async () => (await call('ops:snapshot','desk')).sessions[0];
+      h.ptys.out(1,'permission_prompt and task complete are plain output');
+      assert.equal((await row()).attention,null);
+      report('reply');
+      const first = (await row()).attention.id;
+      await call('pty:attach','phone','agent');
+      const request = {id:'agent',wsId:'a',runId,attentionId:first,inputId:'input_00000001',data:'Keep saves working.\r'};
+      assert((await call('pty:submit','phone',request)).accepted);
+      assert((await row()).attention.sentAt);
+      h.host.removeViewer('phone');
+      viewer('back');
+      await call('pty:attach','back','agent');
+      await assert.rejects(call('pty:submit','back',request), /already submitted/);
+      assert.equal((await row()).attention.id,first);
+      assert.equal(h.ptys.procs.size,1);
+      assert.equal(meta.cols,132);
+      assert.deepEqual(h.ptys.procs.get(1).written,[request.data]);
+      report('working'); assert.equal((await row()).attention,null);
+      report('review');
+      await assert.rejects(call('ops:action','back',{...request,type:'acknowledge'}),/request changed/);
+      await assert.rejects(call('pty:submit','back',{...request,inputId:'input_00000002'}),/request changed/);
+      await assert.rejects(call('pty:submit','back',{...request,runId:'new',inputId:'input_00000003'}),/terminal changed/);
+      const current = await row();
+      assert(!JSON.stringify(current).includes('Keep saves'));
+      assert(!Object.hasOwn(current,'cwd'));
+      await call('ops:action','desk',{...request,type:'acknowledge',attentionId:current.attention.id});
+      assert.equal((await row()).attention,null);
+      await call('pty:access','back',{id:'agent',mode:'observe'});
+      await assert.rejects(call('ops:action','back',{...request,type:'mark'}),/read-only/);
+      await assert.rejects(call('pty:submit','back',{...request,attentionId:null}),/read-only/);
+      assert.equal(h.ptys.procs.get(1).written.length,1);
     } finally { h.cleanup(); }
   });
 

@@ -474,8 +474,8 @@ function route(e, name, args) {
   // Layout requests and session discovery outlive the selected device.
   // Bind them to the captured device, restricted to this window's connections.
   const targetedTerminal = (['pty:write', 'pty:resize'].includes(name) && args.length === 2) ||
-    name === 'pty:stop' || name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
-  if (name === 'workspace:saveDoc' || (name === 'workspace:readDoc' && typeof args[1] === 'string') ||
+    name === 'pty:submit' || name === 'pty:stop' || name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
+  if ((name === 'workspaces:list' && args.length) || name.startsWith('ops:') || name === 'workspace:saveDoc' || (name === 'workspace:readDoc' && typeof args[1] === 'string') ||
       name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
     const key = args.pop();
     if (typeof key !== 'string') return Promise.reject(new Error('Request needs a device'));
@@ -981,6 +981,28 @@ function attachWebFile(wc, { name, b64 }) {
 }
 
 // --- IPC: misc ---------------------------------------------------------------------------------------
+
+const sentNotices = new Map();
+ipcMain.handle('inbox:notify', (event, target, reason) => {
+  assertViewer(event);
+  const {Notification} = require('electron');
+  if (!configStore.getSettings().notifyAgents || !Notification.isSupported() ||
+      typeof target !== 'string' || target.length > 1024 || sentNotices.has(target)) return false;
+  const win = winOf(event);
+  if (!win) return false;
+  const body = reason === 'review' ? 'A result is ready for review.' : 'An agent needs your attention.';
+  const notice = new Notification({title:'Tote',body});
+  sentNotices.set(target,notice);
+  if (sentNotices.size > 256) sentNotices.delete(sentNotices.keys().next().value);
+  notice.once('click', () => {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show(); win.focus();
+    win.webContents.send('inbox:open',target);
+  });
+  notice.show();
+  return true;
+});
 
 ipcMain.handle('app:newWindow', async () => { await createWindow(); return true; });
 

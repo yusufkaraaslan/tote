@@ -67,7 +67,7 @@ class PtyManager {
   // The one place a pty is created. `onData`/`onExit` let the main process
   // observe a session it is also streaming to the renderer -- which is how
   // RemoteConn reads its own connect output while the user watches it in a pane.
-  launch({ file, args, cwd, cols, rows }, sender, onData, onExit) {
+  launch({ file, args, cwd, cols, rows, signalFile }, sender, onData, onExit) {
     if (this.stopping) throw new Error('Host is stopping; no new terminal was started');
     if (!pty) {
       throw new Error('node-pty failed to load: ' + ptyLoadError);
@@ -77,6 +77,8 @@ class PtyManager {
     // suppression. A user's login-shell config can still set NO_COLOR itself.
     const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
     delete env.NO_COLOR;
+    delete env.TOTE_SIGNAL_FILE;
+    if (signalFile) env.TOTE_SIGNAL_FILE = signalFile;
     const proc = pty.spawn(file, args, {
       name: 'xterm-256color',
       cols: cols || 80,
@@ -113,7 +115,9 @@ class PtyManager {
 
   write(id, data) {
     const s = this.sessions.get(id);
-    if (s) s.write(data);
+    if (!s) return false;
+    s.write(data);
+    return true;
   }
 
   resize(id, cols, rows) {

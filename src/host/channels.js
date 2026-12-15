@@ -28,6 +28,7 @@ const HOST = new Set([
   'workspace:trash', 'workspace:transfer',
   'config:getCliProfiles', 'config:saveCliProfiles',
   'views:get', 'views:save', 'views:snapshot', 'views:patch',
+  'ops:snapshot', 'ops:action', 'pty:submit',
   'pty:available', 'pty:spawn', 'pty:stop', 'pty:list', 'pty:attach', 'pty:access', 'pty:detach',
   // resize's optional claim flag distinguishes explicit control from layout
   // updates; pty:data events carry the authoritative grid and control status.
@@ -40,7 +41,7 @@ const FIRE = new Set(['pty:write', 'pty:resize', 'pty:kill', 'pty:detach']);
 
 const VIEWER = new Set([
   'host:status', 'host:start', 'host:stop', 'host:startup', 'host:upgrade',
-  'viewer:closeReply',
+  'viewer:closeReply', 'inbox:notify',
   'updates:check', 'updates:open', 'updates:status', 'updates:setInterval', 'updates:download', 'updates:cancel', 'updates:install', 'updates:guardReply',
   'diagnostics:get', 'diagnostics:export',
   'clipboard:readText', 'clipboard:writeText',

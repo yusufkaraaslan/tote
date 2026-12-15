@@ -7,6 +7,7 @@ import { createRecovery } from './draftRecovery.js';
 import { createPhoneChrome } from './phoneChrome.js';
 import { createNavigation } from './navigation.js';
 import { createFileBrowser } from './files.js';
+import { createInbox, requestLabel } from './inbox.js';
 import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
@@ -47,16 +48,19 @@ let hostSizeSync = false;
 let term = null, termStream = null, terminalSession = null, ready = false, polling, refreshTimer, messageTimer;
 let discoveryInitialized = false, scanning = false, pendingProbes = 0, activeScan = null, discoveryTimer;
 const availability = new Map();
+const inbox = createInbox(openDevice);
+let inboxIntent = null, requestPending = false;
 const search = new ComputerSearch({ socketFactory,
-  onVerified: found => {
+  onVerified: ({inbox:preview,...found}) => {
     const previous = devices.find(d => d.address === found.address && d.port === found.port);
     const device = { ...found, id:previous?.id || crypto.randomUUID() };
     devices = [...devices.filter(d => d.id !== device.id), device];
+    inbox.verified(device,preview);
     availability.set(device.id, 'Ready'); save('tote.devices', devices); renderDevices(); discoveryStatus();
   },
   onUnavailable: candidate => {
     const old = devices.find(d => d.address === candidate.address && d.port === candidate.port);
-    if (old) { availability.set(old.id, 'Unavailable · check Tailscale and sharing'); renderDevices(); }
+    if (old) { inbox.unavailable(old.id); availability.set(old.id, 'Unavailable · check Tailscale and sharing'); renderDevices(); }
   },
   onProgress: pending => { pendingProbes = pending; discoveryStatus(); },
 });
@@ -138,6 +142,12 @@ function renderAccess() {
 }
 function controls() {
   renderAccess();
+  const request = pane?.kind === 'term' && pane.session;
+  $('request-action').hidden = !request?.confirmedInput || !!(request.kind && request.kind !== 'agent');
+  $('request-action').disabled = !ready || busy || inputBlocked() || requestPending;
+  $('request-action').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
+  $('request-status').hidden = $('request-action').hidden;
+  $('request-status').textContent = request ? requestLabel(request) : '';
   const writable = ready && !busy && !inputBlocked() && !closing.has(inputKey()) && pane?.kind === 'term' && pane.session?.alive && attached === pane.ref;
   $('send').disabled = !writable || sending.has(inputKey()) || !$('draft').value.trim();
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !writable);
@@ -160,6 +170,7 @@ function options(id, values, selected) {
   if (selected != null && el.value !== selected) el.value = selected;
 }
 function renderDevices() {
+  inbox.render(devices);
   $('devices').replaceChildren();
   for (const d of devices) {
     const row = document.createElement('div'); row.className = 'device-row';
@@ -196,7 +207,8 @@ function stopConnection() {
   connectionEpoch++; spaceEpoch++; refreshEpoch++; paneEpoch++; clearTimeout(reconnectTimer); clearInterval(polling);
   const old = client; client = null; ready = false; busy = false; attached = null; old?.close(); controls();
 }
-function openDevice(device) {
+function openDevice(device, intent = null) {
+  inboxIntent = intent;
   $('version-notice').hidden = true;
   stopSearch(); rememberDraft(); stopConnection(); selectedDevice = device; wsId = null; group = null; pane = null; retry = 0;
   terminalSession = null; $('draft').value = ''; $('terminal-scroll').hidden = true; $('file-view').hidden = true; $('composer').hidden = true; $('keys').hidden = true;
@@ -207,6 +219,9 @@ function openDevice(device) {
 async function connect() {
   if (!selectedDevice || paused) return;
   const restoreFiles = pane?.id === '_files' ? wsId : null;
+  if (!inboxIntent && pane?.kind === 'term' && pane.session?.runId) {
+    inboxIntent = {id:pane.ref,wsId,runId:pane.session.runId};
+  }
   stopConnection(); const epoch = connectionEpoch; const device = selectedDevice;
   let connectedAt = 0;
   banner(retry ? 'Reconnecting… Your sessions are still on the computer.' : 'Connecting…');
@@ -250,7 +265,8 @@ async function refresh(forceAttach = false) {
   const [registry, nextViews, nextSessions] = await Promise.all([c.call('workspaces:list'), c.call('views:get'), c.call('pty:list')]);
   if (epoch !== connectionEpoch || rev !== refreshEpoch) return;
   views = nextViews || {}; sessions = nextSessions || [];
-  const preferred = selection[JSON.stringify([selectedDevice.id, 'space'])];
+  const preferred = inboxIntent?.wsId || selection[JSON.stringify([selectedDevice.id, 'space'])];
+  if (inboxIntent && !registry.list.some(w => w.id === preferred)) return staleSession();
   const nextWs = registry.list.find(w => w.id === wsId)?.id || registry.list.find(w => w.id === preferred)?.id || registry.active;
   spaces = registry.list;
   if (nextWs !== wsId || forceAttach) { await changeSpace(nextWs, forceAttach); return; }
@@ -274,13 +290,29 @@ async function changeSpace(id, force = false) {
     group = null; pane = null; await renderGroups(true);
   } finally { if (epoch === connectionEpoch && token === spaceEpoch) { busy = false; controls(); } }
 }
+function staleSession() {
+  home();
+  notify('This session changed. Choose a session from the refreshed Inbox.');
+}
 async function renderGroups(force = false) {
   if (!force && pane?.id === '_files') return;
   groups = workspaceGroups(views[wsId], sessions, wsId);
+  if (inboxIntent) closedTerminals.delete(draftKey(selectedDevice.id,wsId,inboxIntent.id));
   for (const g of groups) g.panes = g.panes.filter(p => p.kind !== 'term' || !closedTerminals.has(draftKey(selectedDevice.id, wsId, p.ref)));
   for (const g of groups) for (const p of g.panes) if (p.kind === 'web') p.title = providerFor(p.providerId)?.name || p.providerId || 'Web tab';
   const saved = selection[selectionKey()] || {};
+  if (inboxIntent) {
+    const matches = p => p.kind === 'term' && p.ref === inboxIntent.id && p.session?.runId === inboxIntent.runId;
+    group = groups.find(g => g.panes.some(matches));
+    if (!group || wsId !== inboxIntent.wsId) return staleSession();
+    const intended = group.panes.find(matches);
+    await showPane(intended);
+    if (pane?.session?.runId === intended.session.runId) inboxIntent = null;
+    return;
+  }
   const chosen = chooseSelection(groups, group?.id || saved.group || views[wsId]?.activeGroup, pane?.id || saved.pane, force);
+  if (pane?.kind === 'term' && pane.session?.runId && chosen.pane?.ref === pane.ref &&
+      chosen.pane?.session && pane.session.runId !== chosen.pane.session.runId) return staleSession();
   group = chosen.group;
   if (force || chosen.pane?.id !== pane?.id || chosen.pane?.ref !== pane?.ref || (chosen.pane?.kind === 'term' && !chosen.pane.unavailable && attached !== chosen.pane.ref)) await showPane(chosen.pane);
   else { pane = chosen.pane; if (!hostSizeSync && pane?.session && termStream) termStream.write({ data:'', cols:pane.session.cols, rows:pane.session.rows }); controls(); }
@@ -312,6 +344,12 @@ async function showPane(next) {
   termStream?.dispose(); termStream = null;
   const old = attached; attached = null; sizeController = null; observationConfirmed = false; pane = next;
   selection[selectionKey()] = { group: group?.id, pane: pane?.id }; save('tote.selection', selection);
+  const activeDraft = recovery.active(inputKey());
+  if (activeDraft && (pane?.kind !== 'term' || (pane.session && activeDraft.run !== (pane.session.runId || '')))) {
+    recovery.retire(inputKey());
+    drafts.delete(inputKey());
+    notify('An unsent message for the previous session is in Drafts.');
+  }
   $('draft').value = drafts.get(inputKey()) || ''; controls();
   $('terminal-scroll').hidden = true; $('file-view').hidden = true;
   showEmpty('Loading pane…');
@@ -355,8 +393,9 @@ async function showPane(next) {
   // Keep one renderer alive: xterm 5.5 has pending viewport callbacks after dispose.
   await new Promise(resolve => term.write('', resolve));
   if (token !== paneEpoch || c !== client) return;
-  if (terminalSession !== pane.ref) term.reset();
-  terminalSession = pane.ref;
+  const terminalId = JSON.stringify([inputKey(),pane.session.runId]);
+  if (terminalSession !== terminalId) term.reset();
+  terminalSession = terminalId;
   clearTimeout(readingTimer); readingTimer = null; $('terminal-text').textContent = '';
   $('terminal-scroll').scrollTop = 0; $('terminal-scroll').scrollLeft = 0; lastOutputTop = 0;
   let gridCols = pane.session.cols || 80, gridRows = pane.session.rows || 24;
@@ -383,7 +422,7 @@ async function showPane(next) {
   attached = pane.ref; // replay may arrive before attach's return frame
   const storageKey = observerKey();
   try {
-    const meta = await c.call('pty:attach', [pane.ref, { readOnly: sessionStorage.getItem(storageKey) === 'observe' }]);
+    const meta = await c.call('pty:attach', [pane.ref, { readOnly: sessionStorage.getItem(storageKey) === 'observe', runId:pane.session.runId }]);
     if (token === paneEpoch) {
       pane.session = meta;
       observationConfirmed = !!meta.readOnly;
@@ -518,9 +557,32 @@ function hostEvent(event, p) {
     clearTimeout(refreshTimer); refreshTimer = setTimeout(() => refresh().catch(e => notify(e.message)), 150);
   }
 }
-async function writeInput(data) {
+$('open-inbox').onclick = home;
+$('request-action').onclick = async () => {
+  if ($('request-action').disabled || $('request-action').hidden) return;
+  const s = pane.session, c = client, id = s.id;
+  const type = s.attention ? 'acknowledge' : 'mark';
+  if (type === 'acknowledge' && !confirm('Clear this item for everyone? The agent receives no input or approval.')) return;
+  requestPending = true;
+  controls();
+  try {
+    await c.call('ops:action',[{type,id,wsId,runId:s.runId,attentionId:s.attention?.id}]);
+    if (c === client) await refresh();
+  } catch (e) { notify(e.message); }
+  finally { requestPending = false; controls(); }
+};
+async function writeInput(data, composed = false) {
   if (!ready || busy || inputBlocked() || closing.has(inputKey()) || !pane?.session?.alive || attached !== pane.ref) throw new Error('Terminal is not ready. Your draft is kept on the phone.');
-  await client.call('pty:write', [{ id: attached, data }]);
+  const s = pane.session, c = client;
+  if (composed && s.confirmedInput && s.runId) {
+    const inputId = crypto.randomUUID();
+    const result = await c.call('pty:submit', [{id:attached, data, wsId, runId:s.runId, inputId, attentionId:s.attention?.id ?? null}]);
+    if (!result?.accepted || inputId !== result.inputId) throw Error('Host did not confirm delivery.');
+    if (c === client) {
+      if (s.attention) notify('Input sent. The request stays until the agent confirms or you acknowledge it.');
+      refresh().catch(e => notify(e.message));
+    }
+  } else await c.call('pty:write', [{ id:attached, data, runId:s.runId }]);
 }
 async function closeTerminal() {
   if (!ready || busy || (pane?.session && inputBlocked()) || pane?.kind !== 'term' || closing.has(inputKey()) || sending.has(inputKey())) return;
@@ -582,7 +644,7 @@ $('composer').onsubmit = async e => {
   try {
     // xterm paste wraps multiline input only when the host application enabled bracketed paste.
     const data = term?.modes.bracketedPasteMode ? '\x1b[200~' + text + '\x1b[201~\r' : text.replace(/\r?\n/g, '\n') + '\r';
-    await writeInput(data);
+    await writeInput(data,true);
     if (inputKey() === key && $('draft').value === text) $('draft').value = '';
     if (drafts.get(key) === text) {
       drafts.delete(key); recovery.edit(key,''); renderDraftCount();
@@ -719,7 +781,7 @@ $('mic').onclick = async () => {
 $('stop-voice').onclick = () => { $('stop-voice').disabled = true; $('recording-title').textContent = 'Transcribing…'; Speech.stop().catch(e => { cancelVoice(); notify(e.message); }); };
 $('cancel-voice').onclick = cancelVoice;
 $('recording').addEventListener('cancel', e => { e.preventDefault(); cancelVoice(); });
-function home() { navigation.close(); cancelVoice(); rememberDraft(); selectedDevice = null; stopConnection(); $('workspace').hidden = true; $('home').hidden = false; findComputers(); }
+function home() { inboxIntent = null; inbox.pause(); inbox.render(devices); navigation.close(); cancelVoice(); rememberDraft(); selectedDevice = null; stopConnection(); $('workspace').hidden = true; $('home').hidden = false; findComputers(); }
 $('back').onclick = home;
 let diagnosticReport = null, diagnosticRequest = 0;
 async function refreshDiagnostics() {
@@ -728,7 +790,7 @@ async function refreshDiagnostics() {
   $('diagnostics-preview').textContent = ''; $('diagnostics-summary').replaceChildren();
   $('diagnostics-status').textContent = 'Collecting diagnostics…';
   let snapshot = diagnosticCache.get(device?.id), status = snapshot ? 'cached' : 'unavailable';
-  const metrics = device && pane?.kind === 'term' && terminalSession === pane.ref && term ? [{ id: pane.ref, focused: true,
+  const metrics = device && pane?.kind === 'term' && terminalSession === JSON.stringify([inputKey(),pane.session?.runId]) && term ? [{ id: pane.ref, focused: true,
     alive: pane.session?.alive, host: {cols: pane.session?.cols, rows: pane.session?.rows},
     local: { cols: term.cols, rows: term.rows, width: $('stage').clientWidth, height: $('stage').clientHeight } }] : [];
   try {
@@ -934,7 +996,7 @@ async function init() {
   });
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
-  await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
+  await App.addListener('appStateChange', ({ isActive }) => { paused = !isActive; if (paused) { inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft(); recovery.flush().catch(() => {}); stopConnection(); } else if (selectedDevice) connect(); else findComputers(); });
   await App.addListener('backButton', () => {
     if ($('drafts-dialog').open) $('drafts-dialog').close();
     else if ($('updates-dialog').open) $('updates-dialog').close();

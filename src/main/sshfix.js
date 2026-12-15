@@ -232,6 +232,28 @@ umask 077; mkdir ${stage} && : > ${temp}`,
 
 const catCommand = (abs) => `cat -- ${shq(abs)}`;
 
+// Stage in the destination folder and compare the exact bytes on that
+// computer immediately before committing. The source is supplied on stdin.
+function saveDocumentCommand(root, abs, revision, recreate, token) {
+  const file = shq('./' + posixBase(abs)), stage = shq('./.tote-transfer-' + token);
+  const validate = recreate
+    ? `[ ! -e ${file} ] && [ ! -L ${file} ] || { echo changed; exit 0; }`
+    : `[ -e ${file} ] || { echo missing; exit 0; }
+[ -f ${file} ] && [ ! -L ${file} ] && [ -w ${file} ] || { echo changed; exit 0; }
+[ "$(wc -c < ${file})" -le 26214400 ] || { echo changed; exit 0; }
+hash=$(sha256sum < ${file} 2>/dev/null || shasum -a 256 < ${file}) || exit 1
+[ "\${hash%% *}" = ${shq(revision)} ] || { echo changed; exit 0; }`;
+  return workspaceDirectory(root, posixDir(abs)) +
+    `umask 077
+(set -C; : > ${stage}) || exit 1
+trap ${shq('rm -f ' + stage)} EXIT
+cat > ${stage} || exit 1
+${validate}
+${recreate ? 'ln ' + stage + ' ' + file : `mode=$(stat -c %a ${file} 2>/dev/null || stat -f %Lp ${file}) || exit 1
+chmod "$mode" ${stage} && mv -f ${stage} ${file}`} || exit 1
+echo saved`;
+}
+
 // Content arrives on stdin, so it never passes through a shell at all.
 const writeCommand = (abs) => `mkdir -p ${shq(posixDir(abs))} && cat > ${shq(abs)}`;
 
@@ -501,7 +523,7 @@ module.exports = {
   stripAnsi, shq, shqPath, remoteResolve,
   connectArgs, silentConnectArgs, probeScript, runArgs, termArgs, checkArgs, exitArgs,
   termCommand, treeCommand, fingerprintCommand, parseProbe, buildTree, parseStat,
-  statCommand, directoryCommand, parseDirectory, transferCommands, catCommand, writeCommand, createFileCommand, mkdirCommand,
+  statCommand, directoryCommand, parseDirectory, transferCommands, catCommand, saveDocumentCommand, writeCommand, createFileCommand, mkdirCommand,
   renameCommand, trashCommand, mkdirpCommand, freeName, posixDir, posixBase,
   authUrl, hostKeyPrompt, hostKeyChanged, socketDead, denied, unreachable, loggedOut,
   classify, explain, describe, noSuchUser, unknownHost, needsHuman,

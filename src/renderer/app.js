@@ -124,9 +124,9 @@ function renderWorkspaceSwitcher() {
       menu.appendChild(ctxItem('change folder…', () => changeWorkspaceFolder(w)));
       if (w.temp) {
         menu.appendChild(ctxItem('keep… (make permanent)', () => promoteWorkspace(w)));
-        menu.appendChild(ctxItem('discard… (deletes its files)', () => discardWorkspace(w), true));
+        if (state.workspaces.list.length > 1) menu.appendChild(ctxItem('discard… (deletes its files)', () => discardWorkspace(w), true));
       } else {
-        menu.appendChild(ctxItem('remove workspace (keeps files on disk)', () => removeWorkspace(w), true));
+        if (state.workspaces.list.length > 1) menu.appendChild(ctxItem('remove workspace (keeps files on disk)', () => removeWorkspace(w), true));
       }
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
@@ -275,14 +275,20 @@ async function switchWorkspace(id) {
 }
 
 async function removeWorkspace(ws) {
-  if (!confirm(`Remove workspace "${ws.name}" from Tote?\nFiles on disk are NOT deleted.`)) return;
+  if (state.workspaces.list.length < 2) { toast('Keep at least one workspace.', 'error'); return; }
+  if (!guardFolderChange(ws)) return;
+  const key = state.deviceKey;
   try {
-    state.workspaces = await tote.removeWorkspace(ws.id);
-    // drop this space's views: kill its terminals, destroy its webviews
-    for (const [id, t] of [...state.terms]) if (t.wsId === ws.id) closeTerm(id);
-    for (const [tabId, en] of [...state.tabs]) if (en.wsId === ws.id) destroyTabWebview(tabId);
-    delete state.views[ws.id];
-    delete state.activeTermByWs[ws.id];
+    const live = (await tote.ptyList(key)).filter(s => s.wsId === ws.id && s.alive);
+    if (key !== state.deviceKey) return;
+    const action = await decide({title:'Remove “' + ws.name + '” from Tote?',
+      message:'Files stay on disk. ' + describeStops(live),
+      choices:[['remove',live.length ? 'Stop and remove' : 'Remove workspace','danger']]});
+    if (action !== 'remove' || key !== state.deviceKey || !guardFolderChange(ws)) return;
+    const result = await tote.removeWorkspace(ws.id, live.map(s => s.runId));
+    if (key !== state.deviceKey) return;
+    state.workspaces = result;
+    forgetSpacePanes(ws.id);
     saveViews();
     renderWorkspaceSwitcher();
     showWorkspaceViews();
@@ -310,25 +316,28 @@ async function renameWorkspace(ws) {
 // moves; already-open terminals keep their old cwd.
 // On another machine a native picker would browse THIS machine's disk, so the
 // folder is typed instead; `~` means that machine's home.
-function askRemoteFolder(title, initial = '~/') {
-  return askInput(title + ' — a folder on ' + state.device.name + ' (~ is its home)', initial);
+function askRemoteFolder(title, initial = '~/', machine = state.device?.name) {
+  return askInput(title + ' — a folder on ' + machine + ' (~ is its home)', initial);
 }
 
 async function changeWorkspaceFolder(ws) {
+  if (!guardFolderChange(ws)) return false;
+  const key = state.deviceKey;
   try {
     let res;
-    if (state.device) {
-      const p = await askRemoteFolder('New folder for "' + ws.name + '"', ws.path);
-      if (!p) return false;
+    if (state.device || isRemote(ws)) {
+      const p = await askRemoteFolder('New folder for "' + ws.name + '"', ws.path, ws.host || state.device.name);
+      if (!p || key !== state.deviceKey || !guardFolderChange(ws)) return false;
       res = await tote.setWorkspacePathTo(ws.id, p);
     } else {
       res = await tote.setWorkspacePath(ws.id);
     }
-    if (!res) return false; // canceled
+    if (!res || key !== state.deviceKey) return false;
     state.workspaces = res;
+    if (ws.id === state.workspaces.active) recheckDocs();
     renderWorkspaceSwitcher();
     if (ws.id === state.workspaces.active) await refreshTree();
-    toast('Workspace "' + ws.name + '" now points at ' + activeWorkspaceById(ws.id).path, 'success');
+    toast('Workspace "' + ws.name + '" now points at ' + activeWorkspaceById(ws.id).path + '. Existing terminals keep their original working directory.', 'success');
     return true;
   } catch (e) {
     toast(e.message, 'error');
@@ -390,14 +399,14 @@ $('#btn-add-remote').onclick = addRemoteWorkspace;
 // Panes come down only after the delete succeeded, so a cancel leaves nothing
 // half-closed.
 async function discardWorkspace(ws) {
+  if (state.workspaces.list.length < 2) { toast('Keep at least one workspace.', 'error'); return; }
+  if (!guardFolderChange(ws)) return;
+  const key = state.deviceKey;
   try {
     const res = await tote.wsDiscard(ws.id);
-    if (!res || res.canceled) return;
+    if (!res || res.canceled || key !== state.deviceKey) return;
     state.workspaces = res;
-    for (const [id, t] of [...state.terms]) if (t.wsId === ws.id) closeTerm(id);
-    for (const [tabId, en] of [...state.tabs]) if (en.wsId === ws.id) destroyTabWebview(tabId);
-    delete state.views[ws.id];
-    delete state.activeTermByWs[ws.id];
+    forgetSpacePanes(ws.id);
     saveViews();
     renderWorkspaceSwitcher();
     showWorkspaceViews();
@@ -411,6 +420,7 @@ async function discardWorkspace(ws) {
 // Keep the work: main moves the folder and the space keeps its id, so tabs,
 // groups and layout come along. Running terminals keep their old cwd.
 async function promoteWorkspace(ws) {
+  if (!guardFolderChange(ws)) return;
   try {
     let res;
     if (state.device) {
@@ -521,7 +531,7 @@ async function connectRemote({ mkdir = false } = {}) {
   } catch (e) {
     term.writeln('\x1b[31mCould not connect:\x1b[0m ' + e.message);
     ctx.pane.el.classList.add('dead');
-  }
+  } finally { ctx.entry.starting = false; }
 }
 
 // Everything the connection state drives: the space chip, the files banner, and
@@ -651,7 +661,7 @@ function protectsDrafts(key, wsId, next) {
   const wanted = new Map((next?.docs || []).map(d => [d.id, d]));
   return (S.views[wsId]?.docs || []).some(doc => {
     const buffer = S.docs.get(doc.id), replacement = wanted.get(doc.id);
-    return buffer && buffer.savedText != null && buffer.text !== buffer.savedText &&
+    return buffer && (buffer.saving || (buffer.savedText != null && buffer.text !== buffer.savedText)) &&
       (!replacement || replacement.path !== doc.path);
   });
 }
@@ -1186,7 +1196,7 @@ function wsDocs(wsId = state.workspaces.active) {
   return V.docs;
 }
 const docOf = (id) => wsDocs().find((d) => d.id === id);
-const docPane = (id) => panes.get('doc:' + id);
+const docPane = (id) => panes.get(paneKey({kind:'doc', ref:id}));
 const docState = (id) => state.docs.get(id);
 // Only a doc that carries text can be dirty; an image or a PDF never is.
 function isDirty(id) {
@@ -1244,6 +1254,7 @@ function noteDocFocus(leafId) {
 async function retargetDoc(leaf, rel) {
   const doc = docOf(leaf.ref);
   if (!doc) return;
+  if (docState(doc.id)?.saving) { toast('Wait for this save to finish.', 'error'); return; }
   if (isDirty(doc.id) && !confirm('"' + doc.path + '" has unsaved changes.\nDiscard them?')) return;
   doc.path = rel;
   doc.mode = 'view';
@@ -1268,7 +1279,7 @@ async function loadDoc(id) {
   docLoads.set(requestKey, ticket);
   let res;
   try {
-    res = await tote.readDoc(wanted);
+    res = await tote.readDoc(wanted, key);
   } catch (err) {
     res = { kind: 'text', error: err.message || String(err) };
   }
@@ -1279,7 +1290,7 @@ async function loadDoc(id) {
   if (!stillOpen || stillOpen.path !== wanted || docLoads.get(requestKey) !== ticket) return;
   const buffer = S.docs.get(id);
   // Typing during an asynchronous refresh wins over the disk response.
-  if (buffer && buffer.text !== original && buffer.text !== buffer.savedText) { buffer.stale = true; return; }
+  if (buffer && (buffer.saving || (buffer.text !== original && buffer.text !== buffer.savedText))) return;
   S.docs.set(id, {
     path: doc.path,
     kind: res.kind,
@@ -1290,7 +1301,8 @@ async function loadDoc(id) {
     mtimeMs: res.mtimeMs,
     size: res.size,
     error: res.error || null,
-    stale: false,
+    base: res.base,
+    conflict: null,
   });
   if (S === state) renderDocBody(id);
 }
@@ -1304,6 +1316,7 @@ function renderDocBody(id) {
   p.body.classList.remove('has-stale');   // the bar's element went with textContent
   renderDocControls(id);
   updateDocHead(id);
+  if (st.conflict) noteConflict(id, st.conflict.file, st.conflict.reason);
   if (st.error) { p.body.appendChild(docErrorEl(doc.path, st.error)); return; }
   if (st.kind === 'md' && doc.mode !== 'src') {
     p.body.appendChild(docMarkdownEl(id));
@@ -1555,6 +1568,7 @@ function docSourceEl(id) {
   const st = docState(id);
   const ta = document.createElement('textarea');
   ta.className = 'doc-src';
+  ta.setAttribute('aria-label', 'Editing ' + st.path);
   ta.spellcheck = false;
   ta.value = st.text;
   ta.addEventListener('input', () => { st.text = ta.value; updateDocHead(id); });
@@ -1584,63 +1598,49 @@ function updateDocHead(id) {
   p.el.classList.toggle('doc-dirty', dirty);
 }
 
-async function saveDoc(id) {
-  const doc = docOf(id), st = docState(id);
-  if (!doc || !st || st.savedText == null) return;
-  try {
-    await tote.writeFile(doc.path, st.text);
-    const wasGone = st.gone;
-    st.savedText = st.text;
-    st.stale = false;
-    st.gone = false;
-    updateDocHead(id);
-    hideStale(id);
-    if (wasGone) renderDocBody(id);
-    else if (docHasModes(id) && doc.mode === 'src') setDocMode(id, 'view');
-    toast('Saved ' + doc.path, 'success');
-  } catch (e) {
-    toast(e.message, 'error');   // the pane stays dirty
-  }
-}
-
 /* ----- external change -----
  * The watcher ping carries no path, so every open doc re-reads its own file.
  * A save needs no suppression flag: afterwards the disk matches savedText, so
  * the tick it causes is a no-op. */
 
 async function recheckDocs() {
+  const key = state.deviceKey, wsId = state.workspaces.active;
   for (const doc of wsDocs()) {
+    if (state.deviceKey !== key || state.workspaces.active !== wsId) return;
     const st = docState(doc.id);
-    if (!st || st.path !== doc.path) continue;   // never mounted, or mid-retarget
-
+    if (!st || st.path !== doc.path) continue;
+    if (st.saving) { st.checkAfterSave = true; continue; }
+    const ticket = st.checkTicket = Symbol();
+    const current = () => st.checkTicket === ticket && state.deviceKey === key &&
+      state.workspaces.active === wsId && st === docState(doc.id) && docOf(doc.id)?.path === st.path;
     let res;
-    try {
-      res = await tote.readDoc(doc.path);
-    } catch {
-      markDocGone(doc.id);
+    try { res = await tote.readDoc(st.path, key); }
+    catch (e) {
+      if (current() && /ENOENT|no such file/i.test(e.message)) {
+        if (isDirty(doc.id)) noteConflict(doc.id, null, 'missing');
+        else markDocGone(doc.id);
+      }
       continue;
     }
-    if (st.gone) { state.docs.delete(doc.id); loadDoc(doc.id); continue; }  // it came back
-
-    if (res.text == null) {                       // image, pdf, or an error state
-      if (res.mtimeMs === st.mtimeMs && res.size === st.size) continue;
-      state.docs.delete(doc.id);
-      loadDoc(doc.id);
+    if (!current()) continue;
+    const moved = st.base && res.base && res.base.target !== st.base.target;
+    if (isDirty(doc.id)) {
+      if (moved || res.text !== st.savedText) {
+        if (!st.conflict || st.conflict.file?.base?.revision !== res.base?.revision ||
+            st.conflict.file?.base?.target !== res.base?.target)
+          noteConflict(doc.id, res, moved ? 'target' : 'changed');
+      } else { st.conflict = null; hideStale(doc.id); if (res.base) st.base = res.base; }
       continue;
     }
-    if (res.text === st.savedText) { hideStale(doc.id); continue; }  // disk is unchanged
-
-    if (isDirty(doc.id)) { showStale(doc.id); continue; }
-
+    if (res.text == null && !st.gone && res.mtimeMs === st.mtimeMs && res.size === st.size && !st.conflict) continue;
+    if (!st.gone && res.text != null && res.text === st.savedText && !moved) {
+      if (res.base) st.base = res.base;
+      st.conflict = null; hideStale(doc.id); updateDocHead(doc.id); continue;
+    }
     const top = docScrollTop(doc.id);
-    Object.assign(st, {
-      text: res.text, savedText: res.text, dataUrl: res.dataUrl || null,
-      // HTML's rendered face is this URL, and a remote one is keyed by mtime --
-      // an edit on the other machine caches a new file, so keeping the old URL
-      // would re-render the version that just changed.
-      fileUrl: res.fileUrl || null,
-      mtimeMs: res.mtimeMs, size: res.size, error: res.error || null,
-    });
+    Object.assign(st, {kind:res.kind, base:res.base, conflict:null, gone:false,
+      text:res.text ?? '', savedText:res.text ?? null, dataUrl:res.dataUrl || null,
+      fileUrl:res.fileUrl || null, mtimeMs:res.mtimeMs, size:res.size, error:res.error || null});
     renderDocBody(doc.id);
     docScrollTo(doc.id, top);
   }
@@ -1654,30 +1654,6 @@ const docScrollTop = (id) => { const el = docScroller(id); return el ? el.scroll
 const docScrollTo = (id, top) => { const el = docScroller(id); if (el && top) el.scrollTop = top; };
 const docLeafOf = (id) =>
   T.leaves(tiles().tree).find((l) => l.kind === 'doc' && l.ref === id) || null;
-
-// Unsaved edits plus a changed file on disk is the one case that must not be
-// resolved silently in either direction.
-function showStale(id) {
-  const p = docPane(id), st = docState(id);
-  if (!p || !st || st.stale) return;            // "keep mine" already answered this
-  if (p.body.querySelector('.doc-stale')) return;
-
-  const bar = document.createElement('div');
-  bar.className = 'doc-stale';
-  const msg = document.createElement('span');
-  msg.textContent = '⚠ changed on disk';
-  const reload = document.createElement('button');
-  reload.textContent = 'reload';
-  reload.onclick = () => { state.docs.delete(id); loadDoc(id); };
-  const keep = document.createElement('button');
-  keep.textContent = 'keep mine';
-  // Not just dismissing the bar: the next save is now allowed to overwrite the
-  // newer file without asking again, which is what clicking this means.
-  keep.onclick = () => { st.stale = true; hideStale(id); };
-  bar.append(msg, reload, keep);
-  p.body.insertBefore(bar, p.body.firstChild);
-  p.body.classList.add('has-stale');
-}
 
 function hideStale(id) {
   const p = docPane(id);
@@ -1708,7 +1684,7 @@ function docGoneEl(id) {
   if (st.savedText != null) {
     const write = document.createElement('button');
     write.textContent = isDirty(id) ? 'write my version back' : 'write it back';
-    write.onclick = () => saveDoc(id);
+    write.onclick = () => { noteConflict(id, null, 'missing'); reviewConflict(id); };
     row.appendChild(write);
   }
   const close = document.createElement('button');
@@ -2284,15 +2260,6 @@ function repairViewport(term) {
   term.refresh(0, term.rows - 1);
 }
 
-// Kill the session behind a term pane -- dead or alive, the host forgets it.
-// The pane element and the leaf are closePane's business; this only tears down
-// the instance. Every other window showing it hears the exit.
-function killTermByRef(sid) {
-  tote.ptyKill(sid);
-  state.terms.delete(sid);
-  state.sessions.delete(sid);
-}
-
 // The grey heading line at the top of the +web / +term menus.
 function menuNote(text) {
   return Object.assign(document.createElement('div'), { className: 'menu-note', textContent: text });
@@ -2435,7 +2402,7 @@ $('#terminal-copy').onkeydown = e => e.stopPropagation();
 // false` builds the pane for a leaf that is already in the tree: a session
 // some other window (or an earlier load of this one) started.
 function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.active, place = true } = {}) {
-  const pane = paneShell('term:' + sid, title);
+  const pane = paneShell(paneKey({kind:'term', ref:sid}), title);
 
   const term = new Terminal({
     fontFamily: '"SF Mono", Menlo, Consolas, monospace',
@@ -2478,7 +2445,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   accessButton.setAttribute('aria-haspopup', 'menu');
   accessButton.onclick = e => paneMenu(e, pane.el.dataset.leaf);
   pane.ctrls.appendChild(accessButton);
-  const entry = { term, fit, sid, pane, name: title, wsId, alive: false, controlsSize: place,
+  const entry = { term, fit, sid, pane, starting:place, name: title, wsId, alive: false, controlsSize: place,
     deviceKey, accessKey, accessButton, readOnly: sessionStorage.getItem(accessKey) === 'observe' };
   renderTermAccess(entry);
   entry.stream = window.TermStream.create(term, {
@@ -2605,6 +2572,7 @@ function bindTerm(ctx) {
 
 async function attachTerm(t) {
   const meta = await tote.ptyAttach(t.sid, t.readOnly, t.deviceKey);
+  t.runId = meta.runId;
   t.accessControl = !!meta.accessControl;
   t.observationConfirmed = !!meta.readOnly;
   if (meta.readOnly) {
@@ -2651,36 +2619,14 @@ async function spawnTerm(profile) {
     const where = res.host ? res.host + ':' + res.cwd : res.cwd;
     term.writeln('\x1b[90m[Tote] workspace "' + res.workspace + '" · cwd ' + where + '\x1b[0m');
     if (profile.hint) term.writeln('\x1b[33m' + profile.hint + '\x1b[0m');
+    ctx.entry.runId = res.runId;
     ctx.entry.sizeSync ||= !!res.sizeSync;
     ctx.entry.accessControl = !!res.accessControl; ctx.entry.controller = 'this-viewer'; renderTermAccess(ctx.entry);
     bindTerm(ctx);
   } catch (e) {
     term.writeln('\x1b[31mCould not start ' + profile.name + ':\x1b[0m ' + e.message);
     pane.el.classList.add('dead');
-  }
-}
-
-// Close a terminal from outside the tiling UI -- e.g. its space was removed.
-// When the pane is in the active space, go through closePane so the tree, the
-// element and the PTY are torn down by the one code path.
-function closeTerm(id) {
-  const t = state.terms.get(id);
-  if (!t) return;
-  const V = state.views[t.wsId];
-  const owner = groupsOf(V).find((g) =>
-    T.leaves(g.tree).some((l) => l.kind === 'term' && l.ref === id));
-  const lf = owner && T.leaves(owner.tree).find((l) => l.kind === 'term' && l.ref === id);
-  if (lf && t.wsId === state.workspaces.active && owner.id === V.activeGroup) {
-    closePane(lf.id);
-    return;
-  }
-  if (lf) owner.tree = T.removeLeaf(owner.tree, lf.id);
-  tote.ptyKill(id);
-  destroyPaneEl('term:' + id);
-  state.terms.delete(id);
-  state.sessions.delete(id);
-  renderGroupBar();
-  saveViews();
+  } finally { ctx.entry.starting = false; }
 }
 
 // Two id spaces share these events: host sessions (string ids this renderer
@@ -2797,7 +2743,7 @@ function hostRect() {
 
 const panes = new Map();
 const paneKey = (lf, device = state.deviceKey) => lf.kind === 'files' ? 'files'
-  : lf.kind === 'web' && device ? JSON.stringify([device, 'web', lf.ref]) : lf.kind + ':' + lf.ref;
+  : device ? JSON.stringify([device, lf.kind, lf.ref]) : lf.kind + ':' + lf.ref;
 
 function paneShell(key, titleText, dotColor) {
   let p = panes.get(key);
@@ -2819,8 +2765,9 @@ function paneShell(key, titleText, dotColor) {
   ctrls.className = 'pane-ctrls';       // per-kind head controls; empty for most panes
   const keyHint = document.createElement('span');
   keyHint.className = 'pane-key';       // ⌘N, filled in by applyTiles
-  const x = document.createElement('span');
+  const x = document.createElement('button');
   x.className = 'pane-x';
+  x.setAttribute('aria-label', 'Close ' + titleText);
   x.textContent = '✕';
   x.title = 'Close pane';
   head.append(idx, dot, title, ctrls, keyHint, x);
@@ -2833,7 +2780,7 @@ function paneShell(key, titleText, dotColor) {
   panes.set(key, p);
 
   el.addEventListener('mousedown', e => {
-    if (!el.dataset.leaf) return;
+    if (!el.dataset.leaf || e.target === x) return;
     // The local service form is viewer UI beside a guest webview. Let the
     // browser focus/select its controls without first activating the guest.
     focusPane(el.dataset.leaf, { focusContent: !e.target.closest('.local-provider-controls, .pane-ctrls') });
@@ -2910,18 +2857,20 @@ function applyTiles() {
   for (const lf of T.leaves(S.tree)) {
     if (!mountLeaf(lf)) { S.tree = T.removeLeaf(S.tree, lf.id); if (S.focus === lf.id) S.focus = null; }
   }
-  const live = T.leaves(S.tree);
+  const visible = visibleTiles(S.tree);
+  showHiddenControl(visible.hidden);
+  const live = T.leaves(visible.tree);
   if (!live.some((l) => l.id === S.focus)) S.focus = live.length ? live[0].id : null;
   // The files dock alone is still a sidebar, never a full-window pane: it keeps
   // its dock width and the empty-group welcome takes the rest. Applied to the
   // rect, not the tree, so closing the last content pane lands here too.
-  const dockOnly = !!S.tree && S.tree.type === 'leaf' && S.tree.kind === 'files';
+  const dockOnly = visible.tree?.type === 'leaf' && visible.tree.kind === 'files';
   if (dockOnly) S.zoom = null;
   if (S.zoom && !live.some((l) => l.id === S.zoom)) S.zoom = null;
 
-  const rects = T.rectsFor(S.tree, host, { gutter: GUTTER });
+  const rects = T.rectsFor(visible.tree, host, { gutter: GUTTER });
   const dockW = dockOnly ? Math.round(host.w * filesRatio()) : 0;
-  if (dockOnly) rects.set(S.tree.id, { x: host.x, y: host.y, w: dockW, h: host.h });
+  if (dockOnly) rects.set(visible.tree.id, { x: host.x, y: host.y, w: dockW, h: host.h });
   for (const p of panes.values()) p.el.dataset.leaf = '';
 
   for (const lf of live) {
@@ -2955,7 +2904,7 @@ function applyTiles() {
     p.keyHint.title = i < 9 ? 'focus this pane' : '';
   });
 
-  renderDividers(S, host);
+  renderDividers(S, host, visible);
   const welcome = $('#welcome');
   welcome.style.display = live.some((l) => l.kind !== 'files') ? 'none' : '';
   welcome.style.left = dockOnly ? dockW + GUTTER + 'px' : '';
@@ -2963,10 +2912,11 @@ function applyTiles() {
   requestAnimationFrame(refitTerms);
 }
 
-function renderDividers(S, host) {
+function renderDividers(S, host, visible) {
   $('#tiles').querySelectorAll('.divider').forEach((d) => d.remove());
   if (S.zoom) return;                       // nothing to drag while zoomed
-  for (const d of T.dividersFor(S.tree, host, { gutter: GUTTER })) {
+  for (const d of T.dividersFor(visible.tree, host, { gutter: GUTTER })) {
+    d.path = visible.path(d.path);
     const el = document.createElement('div');
     el.className = 'divider ' + d.dir;
     el.style.left = d.rect.x + 'px';
@@ -3054,7 +3004,7 @@ function placeLeaf(S, node) {
     // instead of cutting the sidebar in half.
     S.tree = T.insertRoot(S.tree, node, 'right', 1 - filesRatio());
   } else {
-    const rects = T.rectsFor(S.tree, hostRect(), { gutter: GUTTER });
+    const rects = T.rectsFor(visibleTiles(S.tree).tree, hostRect(), { gutter: GUTTER });
     const target = splitTarget(S);
     S.tree = T.splitLeaf(S.tree, target, node, T.dirFor(rects.get(target) || hostRect()));
   }
@@ -3070,33 +3020,6 @@ function openPane(node) {
   renderGroupBar();
   saveViews();
   return node;
-}
-
-function termCloseBlocked(lf) {
-  const t = lf.kind === 'term' && state.terms.get(lf.ref);
-  return t && (t.readOnly || t.accessPending);
-}
-
-function closePane(leafId) {
-  const S = tiles();
-  const lf = T.findLeaf(S.tree, leafId);
-  if (!lf) return;
-  if (lf.kind === 'term' && termCloseBlocked(lf)) { toast('Take control before closing this terminal.', 'error'); return; }
-  if (lf.kind === 'doc' && isDirty(lf.ref)) {
-    const doc = docOf(lf.ref);
-    if (!confirm('"' + (doc ? doc.path : '') + '" has unsaved changes.\nClose anyway?')) return;
-  }
-  if (lf.kind === 'files') rememberFilesRatio(leafId);
-  S.tree = T.removeLeaf(S.tree, leafId);
-  if (S.zoom === leafId) S.zoom = null;
-  // tear down the instance behind the pane
-  if (lf.kind === 'web') { destroyPaneEl(paneKey(lf)); closeTabInstance(lf.ref); }
-  else if (lf.kind === 'term') { killTermByRef(lf.ref); destroyPaneEl(paneKey(lf)); }
-  else if (lf.kind === 'doc') { destroyPaneEl(paneKey(lf)); closeDocInstance(lf.ref); }
-  else { const p = panes.get('files'); if (p) p.el.classList.add('hidden'); }
-  applyTiles();
-  renderGroupBar();
-  saveViews();
 }
 
 function destroyPaneEl(key) {
@@ -3197,7 +3120,7 @@ function dropTargetAt(clientX, clientY, fromId) {
   const S = tiles();
   const box = $('#tiles').getBoundingClientRect();
   const x = clientX - box.left, y = clientY - box.top;
-  const rects = T.rectsFor(S.tree, hostRect(), { gutter: GUTTER });
+  const rects = T.rectsFor(visibleTiles(S.tree).tree, hostRect(), { gutter: GUTTER });
   for (const [id, r] of rects) {
     if (id === fromId) continue;
     if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue;
@@ -3363,32 +3286,6 @@ async function renameGroup(g) {
   saveViews();
 }
 
-// Closing a group closes its panes through the one teardown path, so webviews
-// and PTYs go with it instead of leaking as unreachable instances.
-function closeGroup(id) {
-  const V = wsViews();
-  const gs = groups();
-  if (gs.length < 2) { toast('A space keeps at least one group.', 'error'); return; }
-  const idx = gs.findIndex((g) => g.id === id);
-  if (idx < 0) return;
-  const doomed = gs[idx];
-  const leaves = T.leaves(doomed.tree);
-  if (leaves.some(termCloseBlocked)) { toast('Take control of read-only terminals before closing this group.', 'error'); return; }
-  if (leaves.length && !confirm(`Close group "${doomed.name}" and its ${leaves.length} pane(s)?`)) return;
-
-  const wasActive = V.activeGroup;
-  V.activeGroup = id;                       // closePane always edits the ACTIVE group
-  for (const lf of leaves) closePane(lf.id);
-  gs.splice(idx, 1);
-  V.activeGroup = wasActive !== id && gs.some((g) => g.id === wasActive)
-    ? wasActive
-    : gs[Math.min(idx, gs.length - 1)].id;
-  applyTiles();
-  renderGroupBar();
-  focusActivePaneContent();
-  saveViews();
-}
-
 // Put keyboard focus INSIDE the focused pane. The `focused` class is only a
 // border: a pane that is hidden by a space switch (display:none) drops its DOM
 // focus, a click on the workspace sidebar lands focus on body, and a window that
@@ -3451,6 +3348,7 @@ function focusedDoc() {
 }
 
 addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
   if (!$('#pane-picker').classList.contains('hidden')) {
     if (e.key === 'Escape') { e.preventDefault(); closePanePicker(); }
     return;
@@ -3479,7 +3377,7 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.altKey && e.key === '`') {
     e.preventDefault();
     const S = tiles();
-    const term = T.leaves(S.tree).find((l) => l.kind === 'term');
+    const term = T.leaves(visibleTiles(S.tree).tree).find((l) => l.kind === 'term');
     if (term) focusPane(term.id);
     else $('#btn-new-term').click();
     return;
@@ -3491,7 +3389,7 @@ addEventListener('keydown', (e) => {
   // keeps them; Cmd never reaches an xterm on macOS anyway.
   if (CMD(e) && (IS_MAC || !inTerminal(e.target))) {
     if (e.key >= '1' && e.key <= '9') {
-      const lf = T.leaves(tiles().tree)[+e.key - 1];
+      const lf = T.leaves(visibleTiles(tiles().tree).tree)[+e.key - 1];
       if (lf) { e.preventDefault(); focusPane(lf.id); }
       return;
     }
@@ -3514,7 +3412,7 @@ addEventListener('keydown', (e) => {
   const dir = ARROW[e.key];
   if (dir) {
     e.preventDefault();
-    const rects = T.rectsFor(S.tree, hostRect(), { gutter: GUTTER });
+    const rects = T.rectsFor(visibleTiles(S.tree).tree, hostRect(), { gutter: GUTTER });
     if (e.shiftKey) {
       const target = T.neighbour(rects, S.focus, dir);
       if (target) {
@@ -3754,7 +3652,7 @@ tote.onUpdateGuard?.(async ({ token, release }) => {
   try {
     await Promise.all([...layoutSyncs.values()].map(sync => sync.flush()));
     const clean = [state, ...state.slices.values()].every(slice =>
-      [...slice.docs.values()].every(doc => doc.savedText == null || doc.text === doc.savedText)) &&
+      [...slice.docs.values()].every(doc => !doc.saving && (doc.savedText == null || doc.text === doc.savedText))) &&
       [...layoutSyncs.values()].every(sync => !sync.status().pending && !sync.status().busy) &&
       ![...document.querySelectorAll('.remote-web input')].some(input => input.value);
     if (updateGuardToken === token) tote.updateGuardReply(token, clean);
@@ -4349,10 +4247,13 @@ tote.onViewsChanged((_views, dev) => { layoutSyncs.get(keyOf(dev))?.refresh(); }
  * re-pointed, reordered -- or removed, in which case the host has already
  * moved this window to another space, and listing is how we find out. */
 async function onSpacesChanged() {
-  const was = state.workspaces.active;
-  state.workspaces = await tote.listWorkspaces();
+  const key = state.deviceKey, was = activeWorkspace();
+  const updated = await tote.listWorkspaces();
+  if (state.deviceKey !== key) return;
+  state.workspaces = updated;
   renderWorkspaceSwitcher();
-  if (state.workspaces.active !== was) {
+  if (state.workspaces.active !== was?.id || activeWorkspace()?.path !== was?.path ||
+      activeWorkspace()?.rootVersion !== was?.rootVersion) {
     showWorkspaceViews();
     await refreshTree();
   }
@@ -4382,13 +4283,13 @@ async function reconcileViews(key) {
     if (!tabs.has(id)) { destroyPaneEl(paneKey({ kind: 'web', ref: id }, key)); destroyTabWebview(id); }
   }
   for (const [sid] of [...state.terms]) {
-    if (!terms.has(sid)) { tote.ptyDetach(sid); destroyPaneEl('term:' + sid); state.terms.delete(sid); }
+    if (!terms.has(sid)) { tote.ptyDetach(sid); forgetTermPane(sid); }
   }
   const oldDocs = new Map();
   for (const V of Object.values(before || {})) for (const d of V.docs || []) oldDocs.set(d.id, d);
   for (const id of [...state.docs.keys()]) {
     const d = docs.get(id);
-    if (!d) { destroyPaneEl('doc:' + id); state.docs.delete(id); continue; }
+    if (!d) { destroyPaneEl(paneKey({kind:'doc',ref:id})); state.docs.delete(id); continue; }
     const was = oldDocs.get(id);
     if (state.docs.get(id).path !== d.path) loadDoc(id);          // retargeted over there
     else if (was && was.mode !== d.mode) renderDocBody(id);       // src/view flipped

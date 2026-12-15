@@ -24,11 +24,11 @@ const HOST = new Set([
   'device:diagnostics', 'device:settings', 'device:setKeepAwake', 'device:peers',
   'remote:connect', 'remote:state', 'remote:disconnect',
   'workspace:getRoot', 'workspace:tree', 'workspace:read', 'workspace:readDoc',
-  'workspace:write', 'workspace:createFile', 'workspace:createFolder', 'workspace:rename',
+  'workspace:saveDoc', 'workspace:write', 'workspace:createFile', 'workspace:createFolder', 'workspace:rename',
   'workspace:trash', 'workspace:transfer',
   'config:getCliProfiles', 'config:saveCliProfiles',
   'views:get', 'views:save', 'views:snapshot', 'views:patch',
-  'pty:available', 'pty:spawn', 'pty:list', 'pty:attach', 'pty:access', 'pty:detach',
+  'pty:available', 'pty:spawn', 'pty:stop', 'pty:list', 'pty:attach', 'pty:access', 'pty:detach',
   // resize's optional claim flag distinguishes explicit control from layout
   // updates; pty:data events carry the authoritative grid and control status.
   'pty:write', 'pty:resize', 'pty:kill',
@@ -40,6 +40,7 @@ const FIRE = new Set(['pty:write', 'pty:resize', 'pty:kill', 'pty:detach']);
 
 const VIEWER = new Set([
   'host:status', 'host:start', 'host:stop', 'host:startup', 'host:upgrade',
+  'viewer:closeReply',
   'updates:check', 'updates:open', 'updates:status', 'updates:setInterval', 'updates:download', 'updates:cancel', 'updates:install', 'updates:guardReply',
   'diagnostics:get', 'diagnostics:export',
   'clipboard:readText', 'clipboard:writeText',
@@ -49,7 +50,7 @@ const VIEWER = new Set([
   'setup:systemCheck', 'setup:fixNpmPrefix',
   'conn:claudeStatus', 'conn:bindClaude', 'conn:mcpSnippet',
   'pty:run', 'provider:ensureLocal', 'provider:registerPane',
-  'files:save', 'workspace:openPath', 'workspace:revealPath',
+  'document:copy', 'files:save', 'workspace:openPath', 'workspace:revealPath',
   'app:openExternal', 'app:newWindow', 'app:version',
   // Which machine this WINDOW looks at is the viewer's business by definition.
   'devices:list', 'devices:current', 'devices:view', 'devices:open',

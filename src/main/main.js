@@ -315,6 +315,10 @@ async function launchApp(entry, context) {
 
 // --- window ------------------------------------------------------------------------
 
+const closeGuard = require('./closeGuard').createCloseGuard({quit:() => app.quit(), blocked:() => installingUpdate});
+ipcMain.on('viewer:closeReply', closeGuard.reply);
+app.on('before-quit', closeGuard.beforeQuit);
+
 // Every window is a viewer of the local host, with its own active space. More
 // than one is allowed (app:newWindow) -- which is also how the host/viewer
 // split is exercised on one machine before any network exists.
@@ -338,6 +342,7 @@ async function createWindow(workspaceId) {
   });
   const wc = win.webContents;
   const vid = viewerIdOf(wc);
+  closeGuard.register(win);
   // Registered before the page loads, so its first IPC call finds a viewer.
   // `send` guards on isDestroyed: a closing window can still be handed an
   // event, and every call on a destroyed webContents throws.
@@ -451,7 +456,12 @@ app.on('web-contents-created', (event, contents) => {
 //
 // A window viewing another device sends the same call to THAT device's host
 // instead. The renderer cannot tell the difference, which is the point.
+function assertViewer(e) {
+  if (!host?.viewers.has(viewerIdOf(e.sender)) || e.senderFrame !== e.sender.mainFrame)
+    throw Error('This action requires the main Tote window.');
+}
 function route(e, name, args) {
+  try { assertViewer(e); } catch (error) { return Promise.reject(error); }
   if (typeof args[0]?.id === 'number' && ['pty:write', 'pty:resize', 'pty:kill'].includes(name)) {
     const request = args[0];
     if (wizardOwners.get(request.id) !== e.sender.id) return Promise.reject(Error('Unknown setup terminal'));
@@ -464,8 +474,9 @@ function route(e, name, args) {
   // Layout requests and session discovery outlive the selected device.
   // Bind them to the captured device, restricted to this window's connections.
   const targetedTerminal = (['pty:write', 'pty:resize'].includes(name) && args.length === 2) ||
-    name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
-  if (name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
+    name === 'pty:stop' || name === 'pty:access' || (name === 'pty:attach' && args.length === 3) || (name === 'pty:list' && args.length);
+  if (name === 'workspace:saveDoc' || (name === 'workspace:readDoc' && typeof args[1] === 'string') ||
+      name === 'workspace:transfer' || name.startsWith('web:') || name === 'views:snapshot' || name === 'views:patch' || targetedTerminal) {
     const key = args.pop();
     if (typeof key !== 'string') return Promise.reject(new Error('Request needs a device'));
     d = key ? viewing.get(e.sender.id)?.devices.get(key) : null;
@@ -507,6 +518,18 @@ ipcMain.handle('clipboard:writeText', (e, text) => {
   return clipboard.writeText(text);
 });
 
+// Explicit recovery export always uses a picker on the viewing computer.
+ipcMain.handle('document:copy', async (e, name, text) => {
+  assertViewer(e);
+  if (typeof name !== 'string' || typeof text !== 'string' || Buffer.byteLength(text) > 25 * 1024 * 1024)
+    throw Error('Invalid document copy.');
+  const file = path.parse(path.basename(name));
+  const res = await dialog.showSaveDialog(winOf(e), {title:'Save a separate copy', defaultPath:file.name + ' copy' + file.ext});
+  if (res.canceled || !res.filePath) return false;
+  await fs.promises.writeFile(res.filePath, text, {flag:'wx', mode:0o600, flush:true});
+  return true;
+});
+
 // --- IPC: split channels (a picker here, the operation on the host) ------------------
 
 ipcMain.handle('workspaces:add', async (e, name) => {
@@ -540,11 +563,12 @@ ipcMain.handle('workspaces:setPath', async (e, id) => {
 // deserves one rather than the renderer's confirm(). Which terminals die comes
 // from the host, which is what knows; the renderer's list is no longer needed.
 ipcMain.handle('workspaces:discard', async (e, id) => {
+  const device = deviceOf(e.sender);
   const m = await hostCall(e, 'workspaces:measure', id);
   const size = m.bytes < 1048576 ? Math.round(m.bytes / 1024) + ' KB'
     : (m.bytes / 1048576).toFixed(1) + ' MB';
   const kills = m.terms.length
-    ? '\n\nRunning terminals that will be killed: ' + m.terms.join(', ')
+    ? '\n\nThis stops these terminals for everyone on all devices — ' + m.terms.join(', ')
     : '';
   const res = await dialog.showMessageBox(winOf(e), {
     type: 'warning',
@@ -556,7 +580,8 @@ ipcMain.handle('workspaces:discard', async (e, id) => {
     detail: m.path + '\n' + m.files + ' file(s), ' + size + kills + '\n\nThis cannot be undone.',
   });
   if (res.response !== 1) return { canceled: true };
-  return hostCall(e, 'workspaces:discardConfirmed', id);
+  if (device !== deviceOf(e.sender)) throw Error('Device changed. Review the workspace again.');
+  return hostCall(e, 'workspaces:discardConfirmed', id, m.runs);
 });
 
 ipcMain.handle('workspaces:promote', async (e, id) => {
@@ -1048,7 +1073,7 @@ async function reopenUpdatedDesktop(target) {
   app.exit(0);
 }
 ipcMain.handle('updates:install', async () => {
-  if (installingUpdate || hostOperation) throw Error('Another update operation is running.');
+  if (installingUpdate || hostOperation || closeGuard.busy()) throw Error('Another update or close operation is running.');
   installingUpdate = true;
   try {
     return await selfUpdater.install(updateGuard, reopenUpdatedDesktop);

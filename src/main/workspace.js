@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('url');
 const { relative } = require('../shared/fileTransfer');
 const S = require('./scratch');
@@ -426,10 +426,14 @@ class WorkspaceManager {
       throw new Error('Refusing to delete outside the scratch root: ' + target);
     }
 
-    fs.rmSync(target, { recursive: true, force: true });
-    data.list = data.list.filter((w) => w.id !== id);
-    if (data.active === id) data.active = data.list[0].id;
-    this.cfg.saveWorkspaces(data);
+    if (fs.lstatSync(expandTilde(raw.path), {throwIfNoEntry:false})?.isSymbolicLink())
+      throw Error('Refusing to discard a linked folder in the scratch root.');
+    // If config is read-only or full, no files or terminals have been touched.
+    const next = {...data, list:data.list.filter(w => w.id !== id)};
+    if (next.active === id) next.active = next.list[0].id;
+    this.cfg.saveWorkspaces(next);
+    try { fs.rmSync(target, {recursive:true, force:true}); }
+    catch (error) { this.cfg.saveWorkspaces(data); throw error; }
     return this.active();
   }
 
@@ -468,6 +472,7 @@ class WorkspaceManager {
     }
 
     raw.path = to;
+    raw.rootVersion = randomUUID();
     delete raw.temp;
     delete raw.lastUsed;
     this.cfg.saveWorkspaces(data);
@@ -504,10 +509,17 @@ class WorkspaceManager {
       w.name = n;
     }
     if (absPath !== undefined) {
+      if (this.isRemote(w) && this.conns.get(id)?.connecting) throw Error('Wait for the connection to finish.');
+      if (w.path !== absPath) w.rootVersion = randomUUID();
       w.path = absPath;
       if (!this.isRemote(w)) fs.mkdirSync(path.join(absPath, 'inbox'), { recursive: true });
     }
     this.cfg.saveWorkspaces(data);
+    if (absPath !== undefined && this.isRemote(w)) {
+      // The next operation probes the new path on the existing SSH master.
+      // Never mutate the resolved root under an operation already in flight.
+      this.conns.delete(id);
+    }
     return { ...w, path: wsPath(w) };
   }
 
@@ -534,6 +546,7 @@ class WorkspaceManager {
   remove(id) {
     const data = this.cfg.getWorkspaces();
     if (data.list.length <= 1) throw new Error('Keep at least one workspace');
+    if (!data.list.some(w => w.id === id)) throw Error('Unknown workspace: ' + id);
     data.list = data.list.filter((w) => w.id !== id);
     if (data.active === id) data.active = data.list[0].id;
     this.cfg.saveWorkspaces(data);
@@ -561,9 +574,16 @@ class WorkspaceManager {
     }
     const abs = path.resolve(this.getRoot(), rel);
     const rootAbs = path.resolve(this.getRoot());
-    if (abs !== rootAbs && !abs.startsWith(rootAbs + path.sep)) {
-      throw new Error('Path escapes workspace root');
-    }
+    const contained = (root, target) => {
+      const r = path.relative(root, target);
+      if (r === '..' || r.startsWith('..' + path.sep) || path.isAbsolute(r)) throw Error('Path escapes workspace root');
+    };
+    contained(rootAbs, abs);
+    // Resolve the existing prefix, including links. realpathSync rejects a
+    // dangling link, which must not become a write through a new destination.
+    let prefix = abs;
+    while (!fs.lstatSync(prefix, {throwIfNoEntry:false}) && prefix !== rootAbs) prefix = path.dirname(prefix);
+    if (prefix !== rootAbs) contained(fs.realpathSync(rootAbs), fs.realpathSync(prefix));
     return abs;
   }
 

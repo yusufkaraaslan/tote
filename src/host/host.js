@@ -13,6 +13,7 @@ const path = require('path');
 const { execSync } = require('child_process');
 const Diagnostics = require('../shared/diagnostics');
 const { Sessions } = require('./sessions');
+const Documents = require('./documents');
 const { WebPanes } = require('./webPanes');
 const { Views } = require('./views');
 const { shellCommand } = require('../main/ptyManager');
@@ -146,14 +147,18 @@ class Host {
     return this.sessions.list().filter((s) => s.wsId === wsId && s.alive).map((s) => s.title);
   }
 
-  async dropSpace(id, viewerId) {
+  dropSpace(id, viewerId, discard = false) {
     this.sessions.assertWorkspaceWritable(id, viewerId);
-    const space = this.workspace.space(id);
-    if (space && this.workspace.isRemote(space)) {
-      try { await this.workspace.conn(space).disconnect(); } catch {}
+    // Validation and registry persistence can both fail. Leave the PTYs and
+    // any SSH connection untouched until the workspace operation succeeds.
+    const connection = this.workspace.conns.get(id);
+    if (discard) this.workspace.discardTemp(id);
+    else this.workspace.remove(id);
+    this.sessions.killWhere(s => s.wsId === id);
+    if (connection) {
       this.workspace.conns.delete(id);
+      connection.disconnect().catch(() => {});
     }
-    this.sessions.killWhere((s) => s.wsId === id);
   }
 
   /* A remote space's login page belongs on the machine of whoever clicked
@@ -209,9 +214,9 @@ function methods(host) {
       const space = host.setViewerSpace(ctx, id);
       return space;
     },
-    'workspaces:remove': async (ctx, id) => {
-      await host.dropSpace(id, ctx.viewer.id);
-      W.remove(id);
+    'workspaces:remove': async (ctx, id, expected) => {
+      host.sessions.checkWorkspaceRuns(id, expected);
+      host.dropSpace(id, ctx.viewer.id);
       host.spacesChanged();
       return host.wsState(ctx);
     },
@@ -234,7 +239,10 @@ function methods(host) {
     },
     // Nothing on disk moves; open terminals keep their old cwd.
     'workspaces:setPathTo': (ctx, id, absPath) => {
-      W.updateSpace(id, { path: hostPath(absPath) });
+      const remote = W.isRemote(W.space(id));
+      const dest = remote ? String(absPath || '').trim() : hostPath(absPath);
+      if (!dest) throw Error('Enter a remote path.');
+      W.updateSpace(id, { path: dest });
       host.spacesChanged();
       return host.wsState(ctx);
     },
@@ -261,13 +269,14 @@ function methods(host) {
       const w = W.space(id);
       if (!w) throw new Error('Unknown workspace: ' + id);
       if (!w.temp) throw new Error('Not a temp space: ' + w.name);
-      return { name: w.name, path: w.path, ...W.measure(w.path), terms: host.termTitles(id) };
+      return { name: w.name, path: w.path, ...W.measure(w.path), terms: host.termTitles(id),
+        runs: host.sessions.list().filter(s => s.wsId === id && s.alive).map(s => s.runId) };
     },
-    'workspaces:discardConfirmed': async (ctx, id) => {
+    'workspaces:discardConfirmed': async (ctx, id, expected) => {
+      host.sessions.checkWorkspaceRuns(id, expected);
       const w = W.space(id);
       if (!w || !w.temp) throw new Error('Not a temp space: ' + id);
-      await host.dropSpace(id, ctx.viewer.id);
-      W.discardTemp(id);
+      host.dropSpace(id, ctx.viewer.id, true);
       host.spacesChanged();
       return host.wsState(ctx);
     },
@@ -308,7 +317,8 @@ function methods(host) {
       return ws.listDirectory(request);
     },
     'workspace:read': (ctx, rel) => host.ws(ctx).readText(rel),
-    'workspace:readDoc': (ctx, rel) => host.ws(ctx).readDoc(rel),
+    'workspace:readDoc': (ctx, rel) => Documents.read(host.ws(ctx), rel),
+    'workspace:saveDoc': (ctx, request) => Documents.save(host.ws(ctx), request),
     'workspace:write': async (ctx, rel, content) => { await host.ws(ctx).writeText(rel, content); return true; },
     'workspace:createFile': async (ctx, rel) => { await host.ws(ctx).createFile(rel); return true; },
     'workspace:createFolder': async (ctx, rel) => { await host.ws(ctx).createFolder(rel); return true; },
@@ -427,14 +437,14 @@ function methods(host) {
       }
       const cwd = V.localCwd();
       const { file, args } = shellCommand(profile, conn);
-      host.sessions.spawn({
+      const run = host.sessions.spawn({
         sid,
         meta: { kind: 'agent', wsId: space.id, title: profile.name, profileId: profile.id,
                 cwd: conn ? conn.root : cwd, host: conn ? conn.host : null },
         spec: { file, args, cwd, cols, rows },
         viewerId: ctx.viewer.id,
       });
-      return { id: sid, sizeSync: true, accessControl: true, workspace: space.name, cwd: conn ? conn.root : cwd, host: conn ? conn.host : null };
+      return { id: sid, runId:run.runId, sizeSync: true, accessControl: true, workspace: space.name, cwd: conn ? conn.root : cwd, host: conn ? conn.host : null };
     },
     'pty:list': () => host.sessions.list(),
     'pty:attach': (ctx, sid, options) => host.sessions.attach(sid, ctx.viewer.id, options?.readOnly === true),
@@ -442,6 +452,7 @@ function methods(host) {
     'pty:detach': (ctx, { id }) => host.sessions.detach(id, ctx.viewer.id),
     'pty:write': (ctx, { id, data }) => host.sessions.write(id, data, ctx.viewer.id),
     'pty:resize': (ctx, { id, cols, rows, claim = true }) => host.sessions.resize(id, cols, rows, ctx.viewer.id, claim),
+    'pty:stop': (ctx, items) => host.sessions.stop(items, ctx.viewer.id),
     'pty:kill': (ctx, { id }) => host.sessions.kill(id, ctx.viewer.id),
     'cli:check': async (ctx, command) => {
       if (!command) return true; // plain shell profile always works

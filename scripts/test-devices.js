@@ -110,7 +110,7 @@ const preloadChannels = () =>
 const mainLiterals = () =>
   new Set([...read('src/main/main.js').matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]));
 const EVENTS = new Set([
-  'updates:guard','pty:data', 'pty:exit', 'workspace:changed', 'workspaces:changed', 'views:changed',
+  'viewer:prepareClose','updates:guard','pty:data', 'pty:exit', 'workspace:changed', 'workspaces:changed', 'views:changed',
                         'remote:state', 'workspace:swept', 'download:done', 'win:focus', 'win:key', 'devices:lost', 'devices:back', 'remote:auth']);
 
 describe('channels', () => {
@@ -241,6 +241,25 @@ describe('sessions', () => {
     assert.ok(!a.data('s1').includes('late'));
   });
 
+  test('a bulk stop checks every session, observer and confirmed run before killing any', () => {
+    const { S, add } = sessions();
+    add('a');
+    const spawn = sid => S.spawn({sid, meta:{wsId:'x'}, spec:SPEC, viewerId:'a'});
+    spawn('first'); spawn('second');
+    const items = S.list();
+    S.setAccess('second', 'a', 'observe');
+    assert.throws(() => S.stop(items, 'a'), /read-only/);
+    assert(S.get('first').alive);
+    S.setAccess('second', 'a', 'control');
+    S.kill('second');
+    spawn('second');
+    assert.throws(() => S.stop(items, 'a'), /changed/);
+    assert.throws(() => S.checkWorkspaceRuns('x', items.map(i => i.runId)), /changed/);
+    assert.equal(S.list().length, 2);
+    assert.deepEqual(S.stop(S.list(), 'a'), {stopped:2});
+    assert.equal(S.list().length, 0);
+  });
+
   test('ids are checked: no junk, no duplicates', () => {
     const { S } = sessions();
     assert.throws(() => S.spawn({ sid: '../x', meta: {}, spec: SPEC }), /Bad session id/);
@@ -359,6 +378,63 @@ describe('viewers', () => {
       h.host.addViewer({ id: 'reconnected', send: phone.send });
       await call('reconnected', 'pty:attach', id, { readOnly: true });
       await assert.rejects(call('reconnected', 'pty:kill', { id }), /read-only/);
+    } finally { h.cleanup(); }
+  });
+
+  test('refused workspace removal or registry failure leaves shell sessions untouched', async () => {
+    const h = hostHarness();
+    try {
+      h.host.addViewer({id:'a', send() {}});
+      const call = (method, ...args) => h.host.call(method, 'a', args);
+      await call('pty:spawn', { sid:'keep', profileId:'sh', cols:80, rows:24 });
+      const persist = h.wm.cfg.saveWorkspaces;
+      h.wm.cfg.saveWorkspaces = () => { throw Error('registry full'); };
+      await assert.rejects(call('workspaces:remove','a'), /registry full/);
+      h.wm.cfg.saveWorkspaces = persist;
+      await call('workspaces:remove','b');
+      await assert.rejects(call('workspaces:remove','a'), /at least one/);
+      assert.equal(h.ptys.procs.get(1).killed, false);
+      assert.equal(h.host.sessions.get('keep').alive, true);
+      assert.equal(h.host.ctx('a').wsId, 'a');
+    } finally { h.cleanup(); }
+  });
+
+  test('checked saves reject stale disk, wrong workspace, path, root and unintended recreation', async () => {
+    const h = hostHarness();
+    try {
+      h.host.addViewer({id:'a',send() {}}); h.host.addViewer({id:'b',send() {}});
+      const call = (method,...args) => h.host.call(method, 'a', args);
+      const rel = 'only-in-one.txt', abs = path.join(h.tmp,'one',rel);
+      const read = () => call('workspace:readDoc',rel);
+      const save = (base,text='mine',options={}) => call('workspace:saveDoc',{path:rel,base,text,...options});
+      const {base} = await read();
+      assert.ok(base?.target && base.revision);
+      fs.writeFileSync(abs,'y'); // equal length, even if mtime has not advanced
+      assert.equal((await save(base)).reason, 'changed');
+      assert.equal(fs.readFileSync(abs,'utf8'),'y');
+      const fresh = (await read()).base;
+      const success = await save(fresh);
+      assert.equal(success.ok,true);
+      assert.deepEqual(success.base, (await read()).base);
+      assert.equal((await save(fresh)).reason,'changed');
+      assert.equal((await save(success.base,'bad',{path:'other.txt'})).reason,'target');
+      fs.unlinkSync(abs);
+      assert.equal((await save(success.base)).reason,'missing');
+      assert(!fs.existsSync(abs));
+      const restored = await save(success.base,'mine',{recreate:true});
+      assert.ok(restored.ok);
+      assert.equal((await save(success.base,'bad',{recreate:true})).reason, 'changed');
+      await call('workspaces:setActive','b');
+      assert.equal((await save(restored.base)).reason, 'target');
+      await call('workspaces:setActive','a');
+      const other = path.join(h.tmp,'two');
+      fs.writeFileSync(path.join(other,rel),'mine');
+      await h.host.call('workspaces:setPathTo','b',['a',other]);
+      assert.equal((await save(restored.base,'bad')).reason, 'target');
+      assert.equal(fs.readFileSync(path.join(other,rel),'utf8'),'mine');
+      await h.host.call('workspaces:setPathTo','b',['a',path.dirname(abs)]);
+      assert.equal((await save(restored.base,'bad')).reason, 'target');
+      assert.equal(fs.readFileSync(abs,'utf8'),'mine');
     } finally { h.cleanup(); }
   });
 

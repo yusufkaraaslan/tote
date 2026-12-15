@@ -186,6 +186,20 @@ describe('discardTemp', () => {
     } finally { h.cleanup(); }
   });
 
+  test('a failed registry write preserves the entire folder', () => {
+    const h = harness();
+    try {
+      const id = h.wm.addTemp('safe');
+      const folder = h.state().list.find(w => w.id === id).path;
+      const note = path.join(folder, 'note.txt');
+      fs.writeFileSync(note, 'retain');
+      h.cfg.saveWorkspaces = () => { throw Error('registry full'); };
+      assert.throws(() => h.wm.discardTemp(id), /registry full/);
+      assert.equal(fs.readFileSync(note,'utf8'), 'retain');
+      assert(h.state().list.some(w => w.id === id));
+    } finally { h.cleanup(); }
+  });
+
   test('falls the active space back when the discarded one was active', () => {
     const h = harness();
     try {

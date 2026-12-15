@@ -53,7 +53,7 @@
         <span id="clock"></span>
       </div>
     </aside>
-    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><span id="context-device">this machine</span></header>
+    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span></header>
 
     <div id="main">
       <div id="layout-status" class="hidden" role="status" aria-live="polite"></div>
@@ -356,6 +356,9 @@
   <script src="../shared/updateLock.js"></script>
   <script src="../shared/fileTransfer.js"></script>
   <script src="remoteWeb.js"></script>
+  <script src="sessionSafety.js"></script>
+  <script src="documentSafety.js"></script>
   <script src="app.js"></script>
+  <script src="closeSafety.js"></script>
 </body>
 </html>

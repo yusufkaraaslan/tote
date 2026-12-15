@@ -6,7 +6,7 @@ const { Views } = require('../src/host/views');
 const root = path.join(__dirname, '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-layout-ui-'));
 app.setPath('userData', path.join(scratch, 'profile'));
-const source = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
+const source = ['app.js','documentSafety.js'].map(file => fs.readFileSync(path.join(root,'src/renderer',file),'utf8')).join('\n');
 const names = [...new Set([...source.matchAll(/\btote\.(\w+)/g)].map(m => m[1]))];
 const preload = path.join(scratch, 'preload.js');
 fs.writeFileSync(preload, `
@@ -70,8 +70,8 @@ ipcMain.handle('fixture', async (e, name, args) => {
       selected.set(e.sender.id, key);
       return key ? { key, name: 'Remote', up: true } : null;
     }
-    case 'readDoc': await pause(50); return { kind: 'text', text: (current ? current + ' ' : '') + 'saved text', size: 10, mtimeMs: 1 };
-    case 'writeFile': return true;
+    case 'readDoc': await pause(50); return { kind:'text', text:(current ? current + ' ' : '') + 'saved text', base:{target:'file',revision:'before'}, size:10,mtimeMs:1 };
+    case 'saveDoc': return {ok:true, base:{target:'file',revision:'after'}};
     default: return null;
   }
 });

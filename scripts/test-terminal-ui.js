@@ -222,7 +222,15 @@ app.whenReady().then(async()=>{
       await run(w, `[...document.querySelectorAll('#context-menu button')].find(b => b.textContent === ${JSON.stringify(label)}).onclick()`);
     }
     await chooseAccess(b, 'View read-only');
-    await run(b, "focusPane('term-leaf');closePane('term-leaf')");
+    await run(b, "focusPane('term-leaf'); void closePane('term-leaf')");
+    await settled();
+    assert(await run(b, "!!document.querySelector('dialog[open] [data-choice=hide]') && !document.querySelector('dialog[open] [data-choice=stop]')"));
+    await run(b, "document.querySelector('dialog[open] [data-choice=hide]').click()");
+    await settled();
+    assert(await run(b, "state.terms.get('shared').pane.el.classList.contains('hidden')"));
+    assert(await run(a, "!state.terms.get('shared').pane.el.classList.contains('hidden')"));
+    await run(b, "document.querySelector('#hidden-sessions').click()");
+    await settled();
     assert(await run(b, "state.terms.has('shared') && state.terms.get('shared').accessButton.textContent.includes('Read-only')"));
     assert.equal(sessions.diagnostics(String(b.webContents.id))[0].controller, 'unclaimed');
     await chooseAccess(a, 'Take control');

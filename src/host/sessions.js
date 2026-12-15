@@ -12,6 +12,7 @@
 // be placed and fitted first, so the pty starts at its real size), and a
 // counter restarting at 1 every run would let a stale leaf from the last run
 // mount a brand-new session that happens to reuse its number.
+const { randomUUID } = require('node:crypto');
 const { Terminal } = require('@xterm/headless');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 
@@ -27,7 +28,7 @@ class Sessions {
   }
 
   list() {
-    return [...this.map.values()].map((s) => ({ ...s.meta }));
+    return [...this.map.values()].map(s => ({ ...s.meta, viewers: new Set([...s.subs, ...s.pending.keys()]).size }));
   }
 
   diagnostics(viewerId) {
@@ -58,7 +59,7 @@ class Sessions {
     // See src/renderer/termreports.js.
     mirror.onData((reply) => { if (s.ptyId !== null) this.ptys.write(s.ptyId, reply); });
     const s = {
-      meta: { kind: 'agent', title: '', ...meta, id: sid, alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
+      meta: { kind: 'agent', title: '', ...meta, id: sid, runId: randomUUID(), alive: true, exitCode: null, cols, rows, sizeSync: true, accessControl: true },
       ptyId: null, mirror, ser,
       subs: new Set(viewerId ? [viewerId] : []),
       pending: new Map(),    // viewerId -> token, cancels stale attach callbacks
@@ -69,8 +70,8 @@ class Sessions {
     this.map.set(sid, s);
     try {
       s.ptyId = this.ptys.launch({ ...spec, cols, rows }, null,
-        (data) => { this.onData(sid, data); if (onData) onData(data); },
-        (code) => { this.onExit(sid, code); if (onExit) onExit(code); });
+        (data) => { if (this.map.get(sid) !== s) return; this.onData(sid, data); if (onData) onData(data); },
+        (code) => { if (this.map.get(sid) !== s) return; this.onExit(sid, code); if (onExit) onExit(code); });
     } catch (e) {
       this.forget(sid);
       throw e;
@@ -176,6 +177,13 @@ class Sessions {
     if (viewerId && s?.observers.has(viewerId)) throw Error('Terminal is read-only. Take control first.');
   }
 
+  checkWorkspaceRuns(wsId, expected) {
+    if (expected === undefined) return; // legacy viewers
+    const runs = this.list().filter(s => s.wsId === wsId && s.alive).map(s => s.runId);
+    if (!Array.isArray(expected) || expected.length !== runs.length || runs.some(id => !expected.includes(id)))
+      throw Error('Running terminals changed. Review the workspace again.');
+  }
+
   assertWorkspaceWritable(wsId, viewerId) {
     for (const s of this.map.values()) {
       if (s.meta.wsId === wsId) this.assertWritable(s, viewerId);
@@ -220,6 +228,22 @@ class Sessions {
       // Publish the new grid before the program can redraw into it.
       if (changed && s.ptyId !== null) this.ptys.resize(s.ptyId, cols, rows);
     });
+  }
+
+  // Check the complete set before sending the first stop. A reused pane id
+  // must never stop a different process after a confirmation dialog.
+  stop(items, viewerId) {
+    if (!Array.isArray(items) || !items.length || items.length > 1024) throw Error('Invalid terminal selection.');
+    const checked = new Set();
+    for (const item of items) {
+      const s = this.map.get(item?.id);
+      if (!s || checked.has(item.id) || s.meta.runId !== item.runId || s.meta.wsId !== item.wsId ||
+          (s.meta.alive && item.alive !== true)) throw Error('The terminal selection changed. Review it again.');
+      this.assertWritable(s, viewerId);
+      checked.add(item.id);
+    }
+    for (const sid of checked) this.kill(sid, viewerId);
+    return { stopped: checked.size };
   }
 
   // Closing a pane: kill the pty if it still runs, and forget the session.

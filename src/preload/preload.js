@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('tote', {
   listWorkspaces: () => ipcRenderer.invoke('workspaces:list'),
   addWorkspace: (name) => ipcRenderer.invoke('workspaces:add', name),
   setActiveWorkspace: (id) => ipcRenderer.invoke('workspaces:setActive', id),
-  removeWorkspace: (id) => ipcRenderer.invoke('workspaces:remove', id),
+  removeWorkspace: (id, runs) => ipcRenderer.invoke('workspaces:remove', id, runs),
   renameWorkspace: (id, name) => ipcRenderer.invoke('workspaces:rename', id, name),
   reorderWorkspaces: (ids) => ipcRenderer.invoke('workspaces:reorder', ids),
   // temp (scratch) spaces
@@ -32,11 +32,13 @@ contextBridge.exposeInMainWorld('tote', {
 
   // files (this window's space)
   transferFile: (request, device) => ipcRenderer.invoke('workspace:transfer', request, device),
+  saveDocCopy: (name, text) => ipcRenderer.invoke('document:copy', name, text),
   saveTransfer: request => ipcRenderer.invoke('files:save', request),
   getRoot: () => ipcRenderer.invoke('workspace:getRoot'),
   tree: () => ipcRenderer.invoke('workspace:tree'),
   readFile: (rel) => ipcRenderer.invoke('workspace:read', rel),
-  readDoc: (rel) => ipcRenderer.invoke('workspace:readDoc', rel),
+  readDoc: (rel, ...device) => ipcRenderer.invoke('workspace:readDoc', rel, ...device),
+  saveDoc: (request, device) => ipcRenderer.invoke('workspace:saveDoc', request, device),
   writeFile: (rel, content) => ipcRenderer.invoke('workspace:write', rel, content),
   createFile: (rel) => ipcRenderer.invoke('workspace:createFile', rel),
   createFolder: (rel) => ipcRenderer.invoke('workspace:createFolder', rel),
@@ -92,6 +94,8 @@ contextBridge.exposeInMainWorld('tote', {
   downloadUpdate: () => ipcRenderer.invoke('updates:download'),
   cancelUpdate: () => ipcRenderer.invoke('updates:cancel'),
   installUpdate: () => ipcRenderer.invoke('updates:install'),
+  onPrepareClose: cb => ipcRenderer.on('viewer:prepareClose', (_e, request) => cb(request)),
+  closeReply: (token, answer) => ipcRenderer.send('viewer:closeReply', token, answer),
   onUpdateGuard: cb => ipcRenderer.on('updates:guard', (_e, request) => cb(request)),
   updateGuardReply: (token, clean) => ipcRenderer.send('updates:guardReply', token, clean),
   appVersion: () => ipcRenderer.invoke('app:version'),
@@ -124,6 +128,7 @@ contextBridge.exposeInMainWorld('tote', {
   ackDeviceOutput: (key, id) => ipcRenderer.send('devices:outputAck', key, id),
   ptyWrite: (id, data, ...device) => ipcRenderer.send('pty:write', { id, data }, ...device),
   ptyResize: (id, cols, rows, claim = true, ...device) => ipcRenderer.send('pty:resize', { id, cols, rows, claim }, ...device),
+  ptyStop: (items, key) => ipcRenderer.invoke('pty:stop', items, key),
   ptyKill: (id) => ipcRenderer.send('pty:kill', { id }),
   checkCommand: (cmd) => ipcRenderer.invoke('cli:check', cmd),
 

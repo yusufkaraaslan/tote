@@ -181,8 +181,9 @@ body.device-down .pane { opacity: 0.55; }
 .pane-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane.loading .pane-title { opacity: 0.55; }
 .pane-key { color: var(--fg-faint); flex-shrink: 0; }
-.pane-x { padding: 0 3px; cursor: pointer; color: var(--fg-faint); }
-.pane-x:hover { color: var(--red); }
+#hidden-sessions { font-size: 11px; color: var(--accent); background: var(--accent-bg); border: 0; padding: 3px 8px; border-radius: 4px; cursor: pointer; }
+.pane-x { width: 26px; height: 26px; background: transparent; border: none; border-radius: 5px; padding: 0; cursor: pointer; color: var(--fg-faint); }
+.pane-x:hover { color: var(--red); background: var(--bg); }
 .pane-body { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 .local-provider { display: flex; flex-direction: column; }
 .local-provider-controls { order: -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
@@ -965,3 +966,25 @@ body.sidebar-collapsed .ws-right #btn-settings { justify-content: center; paddin
 
 .tree-download { margin-left:auto; flex:none; font:inherit; color:var(--fg-faint); background:transparent; border:0; padding:0 5px; cursor:pointer; }
 .tree-download:hover, .tree-download:focus-visible { color:var(--fg); }
+
+/* Decisions keep the original pane and its draft alive until an explicit choice. */
+dialog.decision {
+  background:var(--bg-raise); color:var(--fg); border:1px solid var(--line-strong);
+  padding:22px; border-radius:7px; width:min(480px, 92vw); font:14px/1.5 system-ui,sans-serif;
+  box-shadow:0 18px 50px #0007; user-select:text; overflow-wrap:anywhere;
+}
+dialog.decision::backdrop { background:#0009; }
+.decision h2 { margin:0 0 10px; font-size:20px; font-weight:600; }
+.decision p { margin:0; white-space:pre-line; color:var(--fg-dim); }
+.decision-actions { display:flex; gap:9px; justify-content:flex-end; flex-wrap:wrap; margin-top:20px; }
+.decision-actions button { font:inherit; min-height:36px; padding:6px 12px; }
+.decision-actions button:first-child { margin-right:auto; }
+.decision-actions button.danger { color:#ffab9f; }
+dialog.compare-dialog { width:min(940px,92vw); }
+.doc-compare { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:14px; margin-top:16px; }
+.doc-compare label { min-width:0; }
+.doc-compare textarea { display:block; margin-top:5px; width:100%; height:min(43vh,390px); padding:10px; font:13px/1.55 monospace; resize:none; }
+.doc-stale { height:36px; font-size:12px; }
+.doc-stale span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.doc-stale button { font-size:12px; min-height:26px; }
+.pane-body.has-stale :is(.doc-src,.doc-view,.doc-image,.doc-html) { top:36px; height:calc(100% - 36px); }

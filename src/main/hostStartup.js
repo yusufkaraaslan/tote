@@ -1,7 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
 const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 const desktopArg = value => '"' + String(value).replace(/[\\"`$]/g, '\\$&').replace(/%/g, '%%') + '"';
 
@@ -32,12 +31,12 @@ function enabled(options) { return fs.existsSync(plan(options).file); }
 
 // A machine may have several profiles. Only retarget an entry generated for
 // this profile whose sole change is the immutable runtime directory.
-function refreshEnabled(options, readShortcut) {
+function refreshEnabled(options) {
   const p = plan(options);
   if (!fs.existsSync(p.file)) return;
   let before, after;
   if (p.shortcut) {
-    const link = readShortcut(p.file);
+    const link = options.shortcuts.readShortcutLink(p.file);
     if (link.target.toLowerCase() !== p.shell.toLowerCase()) return;
     const decode = args => Buffer.from(args.split(' ').pop(), 'base64').toString('utf16le');
     before = decode(link.args); after = decode(p.args);
@@ -53,9 +52,11 @@ function setEnabled(on, options) {
   if (on) {
     fs.mkdirSync(path.dirname(p.file), { recursive: true });
     if (p.shortcut) {
-      const literal = value => "'" + value.replace(/'/g, "''") + "'";
-      const script = '$s=(New-Object -ComObject WScript.Shell).CreateShortcut(' + literal(p.file) + '); $s.TargetPath=' + literal(p.shell) + '; $s.Arguments=' + literal(p.args) + '; $s.WindowStyle=7; $s.Save()';
-      execFileSync(p.shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, timeout: 10000, stdio: 'pipe' });
+      // Use the viewer's native shortcut API. Starting a second PowerShell to
+      // create the link can block the UI and time out on a cold Windows login.
+      const operation = fs.existsSync(p.file) ? 'update' : 'create';
+      if (!options.shortcuts.writeShortcutLink(p.file, operation, { target:p.shell, args:p.args }))
+        throw Error('Could not save the Tote startup shortcut.');
     } else {
       const temporary = p.file + '.tmp-' + process.pid;
       fs.writeFileSync(temporary, p.content, { mode: 0o600 }); fs.renameSync(temporary, p.file);

@@ -1309,7 +1309,7 @@ ipcMain.handle('updates:install', async () => {
     return await selfUpdater.install(updateGuard, reopenUpdatedDesktop);
   } finally { installingUpdate = false; }
 });
-const startupOptions = () => ({ ...hostLaunch, dataDir: app.getPath('userData') });
+const startupOptions = () => ({ ...hostLaunch, dataDir: app.getPath('userData'), shortcuts:shell });
 let hostOperation, hostRetry, updateSchedule;
 const resumeUpdateSchedule = () => updateSchedule?.refresh();
 let quitting = false, hostUpdateError = '';
@@ -1448,7 +1448,7 @@ if (!gotLock) {
     }
     await openDesktop();
     if (app.isPackaged && [0, 1].includes(Updates.compare(app.getVersion(), status.version))) {
-      try { hostStartup.refreshEnabled(startupOptions(), file => shell.readShortcutLink(file)); }
+      try { hostStartup.refreshEnabled(startupOptions()); }
       catch (error) { console.warn('Host sign-in update:', error.message); }
     }
     if (Updates.compare(app.getVersion(), status.version) === 1) scheduleHostUpgrade();

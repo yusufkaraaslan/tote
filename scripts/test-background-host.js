@@ -207,18 +207,26 @@ test('startup registration is opt-in and quotes platform paths without shell exp
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Windows startup shortcut round-trips its target and arguments', { skip: process.platform !== 'win32' }, () => {
+test('Windows shortcut creation reports a failed native write', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-shortcut-'));
-  const options = { executable: process.execPath, entry: path.join(dir, 'host entry.js'), dataDir: path.join(dir, 'profile'), appData: dir };
+  const options = { platform:'win32', executable:process.execPath, entry:'entry.js', dataDir:dir, appData:dir,
+    shortcuts:{writeShortcutLink:()=>false} };
   try {
-    assert.equal(setEnabled(true, options), true);
-    const p = plan(options), literal = value => "'" + value.replace(/'/g, "''") + "'";
-    const script = '$s=(New-Object -ComObject WScript.Shell).CreateShortcut(' + literal(p.file) + '); @{target=$s.TargetPath;args=$s.Arguments}|ConvertTo-Json -Compress';
-    const result = JSON.parse(require('node:child_process').execFileSync(p.shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true }));
-    assert.equal(result.target.toLowerCase(), p.shell.toLowerCase());
-    assert.equal(result.args, p.args);
-    assert.equal(setEnabled(false, options), false);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    assert.throws(() => setEnabled(true,options), /Could not save/);
+    assert.equal(enabled(options),false);
+  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+});
+
+test('Windows startup shortcut round-trips its target and arguments', { skip: process.platform !== 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-shortcut-'));
+  const env = { ...process.env, TOTE_SHORTCUT_FIXTURE:dir };
+  delete env.ELECTRON_RUN_AS_NODE;
+  try {
+    require('node:child_process').execFileSync(require('electron'),
+      [path.join(__dirname,'windows-shortcut-fixture.js'), '--user-data-dir=' + path.join(dir,'viewer')],
+      { env, timeout:60000, windowsHide:true, stdio:'inherit' });
+    assert.equal(fs.readFileSync(path.join(dir,'verified'),'utf8'),'ok');
+  } finally { await fs.promises.rm(dir, { recursive:true, force:true, maxRetries:10, retryDelay:100 }); }
 });
 
 test('downloads stay pinned across workspace changes and missing destinations keep staged files', { timeout: 10000 }, async () => {

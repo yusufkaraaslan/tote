@@ -3797,7 +3797,7 @@ tote.onUpdateGuard?.(async ({ token, release }) => {
   releaseUpdateLock?.(); releaseUpdateLock = window.ToteUpdateLock(document);
   try {
     await Promise.all([...layoutSyncs.values()].map(sync => sync.flush()));
-    const clean = !document.querySelector('.task-board[open]') && [state, ...state.slices.values()].every(slice =>
+    const clean = !document.querySelector('.task-board[open]:is([data-unsaved],[aria-busy])') && [state, ...state.slices.values()].every(slice =>
       [...slice.docs.values()].every(doc => !doc.saving && (doc.savedText == null || doc.text === doc.savedText))) &&
       [...layoutSyncs.values()].every(sync => !sync.status().pending && !sync.status().busy) &&
       ![...document.querySelectorAll('.remote-web input')].some(input => input.value);

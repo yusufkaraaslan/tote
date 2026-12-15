@@ -1011,3 +1011,13 @@ dialog.compare-dialog { width:min(940px,92vw); }
 .doc-stale span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .doc-stale button { font-size:12px; min-height:26px; }
 .pane-body.has-stale :is(.doc-src,.doc-view,.doc-image,.doc-html) { top:36px; height:calc(100% - 36px); }
+
+dialog.close-review { width:min(540px,92vw); }
+.close-documents { margin-top:12px; max-height:43vh; overflow:auto; }
+.close-documents label { display:flex; align-items:center; gap:14px; border-top:1px solid var(--line); padding:10px 3px; }
+.close-documents label:last-child { border-bottom:1px solid var(--line); }
+.close-documents span { display:grid; flex:auto; min-width:0; }
+.close-documents strong { font-weight:600; }
+.close-documents small { color:var(--fg-dim); font-size:13px; }
+.close-documents select { padding:4px 9px; min-height:34px; font:inherit; }
+.close-documents select:has([value="discard"]:checked) { color:#ffab9f; }

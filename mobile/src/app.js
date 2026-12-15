@@ -1216,6 +1216,10 @@ $('updates-download').onclick = async () => {
 $('updates-cancel').onclick = () => Updater.cancel();
 $('updates-install').onclick = async () => {
   cancelVoice(); renderUpdateDrafts();
+  if (document.querySelector('.task-board[open]:is([data-unsaved],[aria-busy])')) {
+    $('updates-progress').textContent = 'Finish your task or workflow edits before installing.';
+    return;
+  }
   if ([...document.querySelectorAll('.remote-web input[type=password]')].some(input => input.value)) {
     $('updates-status').textContent = 'Insert or clear the text in your web pane before installing.';
     return;

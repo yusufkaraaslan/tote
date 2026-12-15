@@ -6,7 +6,7 @@ function createGuard({ onReply, windows, confirm, validate = () => {}, timeout =
   onReply((event, token, clean) => {
     if (active?.token !== token || !active.pending.has(event.sender.id)) return;
     active.pending.delete(event.sender.id);
-    if (clean !== true) active.fail(Error('Save documents and resolve unsaved layouts in every window and device before updating.'));
+    if (clean !== true) active.fail(Error('Save documents and task edits, clear shared web drafts and resolve unsaved layouts in every window and device before updating.'));
     else if (!active.pending.size) active.pass();
   });
   return async () => {

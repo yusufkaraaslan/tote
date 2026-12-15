@@ -52,6 +52,10 @@
     alert.hidden = true;
     const mobile = () => matchMedia('(max-width:760px)').matches;
     let data, active, view = 'list', busy = false, dirty = false, mode = 'open', confirming, timer;
+    function edited(value) {
+      dirty = value;
+      dialog.toggleAttribute('data-unsaved', value);
+    }
     let returnTo;
     function message(text='',warning=true) {
       alert.textContent = text;
@@ -94,13 +98,13 @@
     }
     async function leave() {
       if (dirty && !(await confirmAction('Discard your unsaved changes to this task?','Discard changes'))) return false;
-      dirty = false;
+      edited(false);
       return true;
     }
     function setView(type,task) {
       view = type;
       active = task;
-      dirty = false;
+      edited(false);
       dialog.dataset.view = view;
       main.replaceChildren();
       main.scrollTop = 0;
@@ -148,7 +152,7 @@
     }
     find.oninput = () => draw();
     dialog.oncancel = event => {event.preventDefault(); act(goBack);};
-    main.oninput = () => { dirty = true; };
+    main.oninput = () => { edited(true); };
     dialog.onclose = () => { clearInterval(timer); dialog.remove(); };
     dialog.addEventListener('keydown',event=>event.stopPropagation());
     function checkDevice(key) {
@@ -277,7 +281,7 @@
       return {scope,choose,note,host,space,agent,read};
     }
     async function saved(key,response) {
-      dirty = false;
+      edited(false);
       find.value = '';
       mode = 'open';
       await refresh();
@@ -478,7 +482,7 @@
       returnTo = null;
       setView('workflow');
       detailTitle('Plan a workflow','Each step becomes a task. You can reassign each one before sending. Instructions and notes never transfer between steps automatically.');
-      const add = button('Add step','task-add-step',()=>{append({}); dirty = true;});
+      const add = button('Add step','task-add-step',()=>{append({}); edited(true);});
       function redraw() {
         for (const [i,node] of [...container.children].entries()) {
           node.querySelector('h4').textContent = 'Step '+(i+1);
@@ -489,7 +493,7 @@
       function append(step) {
         const item = el('div','task-step');
         const head = el('div','task-actions');
-        head.append(el('h4'),button('Remove','',()=>{item.remove();redraw(); dirty = true;}));
+        head.append(el('h4'),button('Remove','',()=>{item.remove();redraw(); edited(true);}));
         item.append(head,label('Task title',field('title',step.title,140)),label('Instructions',field('body',step.body,12000,3)));
         container.append(item);
         redraw();
@@ -508,7 +512,7 @@
         body.inert = true;
         try {
           await request(key,{op:'workflow',id:workflow.id,revision:workflow.revision,title:title.value,steps:steps()});
-          dirty = false;
+          edited(false);
           await workflows();
           message('Workflow saved. Open it whenever you want to queue work.',false);
         } finally { body.inert = false; }

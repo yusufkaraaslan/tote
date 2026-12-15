@@ -34,10 +34,11 @@ async function parent() {
     assert.equal(code, 0);
     assert.equal(fs.readFileSync(file(dir), 'utf8'), 'Save before quitting');
     assert.equal(fs.readFileSync(file(dir,'Research'), 'utf8'), 'Research');
+    assert.equal(fs.readFileSync(path.join(dir,'Atlas','site','restricted.txt'),'utf8'),'Keep this private.');
     assert.equal((await control.admin('local:status')).terminals, 1);
     assert(fs.existsSync(path.join(dir,'verified')));
     for (const suffix of ['', '.bak']) assert.equal(JSON.parse(fs.readFileSync(path.join(config,'document-drafts.json'+suffix),'utf8')).rows.length,0);
-    console.log('Safety UI passed — renderer crash, protected document recovery, delayed and conflicting edits, cancellation, hidden and stopped shells, multi-window Quit, host continuity.');
+    console.log('Safety UI passed — renderer crash, protected document recovery, delayed and conflicting edits, cancellation, hidden and stopped shells, task cancellation, multi-window Quit, selective saves, host continuity.');
   } finally {
     await control.admin('local:stop', [{force:true}]).catch(() => {});
     control.close();
@@ -245,9 +246,35 @@ async function viewer() {
   other.close(); await choose('discard',other);
   await until(() => other.isDestroyed(),'second viewer closes');
   await until(()=>protectedRows()===1,'discarded viewer removed its own copy');
+  await run("document.getElementById('btn-tasks').click()");
+  await wait("!!document.querySelector('.task-board[open]:not([aria-busy]) .task-new:enabled')");
+  await run("document.querySelector('.task-new').click()");
+  await wait("!!document.querySelector('.task-board[data-view=edit]:not([aria-busy]) input.task-title')");
+  await run("(() => { const el=document.querySelector('input.task-title'); el.value='Wait for review'; el.dispatchEvent(new Event('input',{bubbles:true})); })()");
+  win.close();
+  await wait("document.querySelector('dialog.close-review[open]')?.textContent.includes('task or workflow')");
+  await choose('cancel');
+  assert(await run("document.querySelector('input.task-title').value==='Wait for review' && isDirty(did)"));
+  await run("document.querySelector('.task-close').click()");
+  await wait("!!document.querySelector('dialog.task-confirm[open] button.danger')");
+  await run("document.querySelector('dialog.task-confirm button.danger').click()");
+  await wait("!document.querySelector('.task-board[open]')");
   await input('Save before quitting');
+  await run("openDoc('site/restricted.txt',{newPane:true})");
+  await wait("[...document.querySelectorAll('textarea.doc-src')].some(el=>el.value==='Keep this private.')");
+  await run("(() => {const el=[...document.querySelectorAll('textarea.doc-src')].find(t=>t.value==='Keep this private.');el.value='Do not save';el.dispatchEvent(new Event('input'));})()");
+  await until(()=>protectedRows()===2,'both documents protected');
+  await run("document.getElementById('btn-search').click()");
+  await wait("!!document.querySelector('dialog.finder[open]')");
   fs.writeFileSync(path.join(dir,'verified'),'1');
   app.quit();
+  await wait("document.querySelectorAll('dialog.close-review[open] select').length===2");
+  await run("(() => {const select=[...document.querySelectorAll('.close-documents label')].find(l=>l.textContent.includes('restricted.txt')).querySelector('select');select.value='discard';select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  assert(await run("document.querySelector('dialog.close-review [data-choice=save]').textContent.includes('Save 1, discard 1')"));
+  if (process.env.TOTE_UI_EVIDENCE) {
+    await pause(240);
+    fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'save-and-close.png'),(await win.webContents.capturePage()).toPNG());
+  }
   await choose('save');
 }
 if (process.versions.electron) viewer().catch(e => { console.error(e); require('electron').app.exit(1); });

@@ -217,6 +217,34 @@ test('Windows shortcut creation reports a failed native write', () => {
   } finally { fs.rmSync(dir, { recursive:true, force:true }); }
 });
 
+test('Windows startup uses the complete command and rejects partial or mismatched shortcut data', () => {
+  const { shortcutArgs } = require('../src/main/hostStartup');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-shortcut-'));
+  const file = path.join(dir,'test.lnk');
+  const args = '-EncodedCommand ' + 'A'.repeat(1024);
+  const field = text => {
+    const size = Buffer.alloc(2); size.writeUInt16LE(text.length);
+    return Buffer.concat([size,Buffer.from(text,'utf16le')]);
+  };
+  const header = Buffer.alloc(0x4c), info = Buffer.alloc(0x1c);
+  header.writeUInt32LE(header.length);
+  header.writeUInt32LE(0xbf,0x14);
+  info.writeUInt32LE(info.length);
+  const bytes = Buffer.concat([header, Buffer.from([2,0,0,0]), info,
+    field('Tote'),field('relative'),field('working'),field(args)]);
+  try {
+    fs.writeFileSync(file,bytes);
+    assert.equal(shortcutArgs(file,args),args);
+    assert.equal(shortcutArgs(file,args.slice(0,259)),args);
+    assert.equal(shortcutArgs(file,args.slice(0,258)),null);
+    assert.equal(shortcutArgs(file,'B'.repeat(259)),null);
+    for (const length of [0,76,77,81,108,bytes.length-1]) {
+      fs.writeFileSync(file,bytes.subarray(0,length));
+      assert.equal(shortcutArgs(file,args.slice(0,259)),null);
+    }
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
 test('Windows startup shortcut round-trips its target and arguments', { skip: process.platform !== 'win32' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-shortcut-'));
   const env = { ...process.env, TOTE_SHORTCUT_FIXTURE:dir };

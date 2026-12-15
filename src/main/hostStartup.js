@@ -29,6 +29,39 @@ function plan({ executable, entry, dataDir, platform = process.platform, home = 
 
 function enabled(options) { return fs.existsSync(plan(options).file); }
 
+// Electron can clip readShortcutLink().args to MAX_PATH - 1 characters.
+// Read only the Unicode COMMAND_LINE_ARGUMENTS field (MS-SHLLINK §2.1–2.4)
+// and require agreement with the native reader. Never act on a prefix alone.
+function shortcutArgs(file, nativeArgs) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.size > 1024 * 1024 || !nativeArgs) return null;
+  const data = fs.readFileSync(file);
+  let offset = 0x4c;
+  if (data.length < offset || data.readUInt32LE(0) !== offset) return null;
+  const flags = data.readUInt32LE(0x14);
+  if (!(flags & 0x80) || !(flags & 0x20)) return null; // IsUnicode, HasArguments
+  if (flags & 1) {
+    if (offset + 2 > data.length) return null;
+    offset += 2 + data.readUInt16LE(offset); // LinkTargetIDList
+  }
+  if (flags & 2) {
+    if (offset + 4 > data.length || data.readUInt32LE(offset) < 0x1c) return null;
+    offset += data.readUInt32LE(offset); // LinkInfo
+  }
+  for (const field of [4, 8, 16, 32]) { // Name, RelativePath, WorkingDir, Arguments
+    if (!(flags & field)) continue;
+    if (offset + 2 > data.length) return null;
+    const start = offset + 2;
+    offset = start + 2 * data.readUInt16LE(offset);
+    if (offset > data.length) return null;
+    if (field === 32) {
+      const args = data.toString('utf16le', start, offset);
+      return args === nativeArgs || (nativeArgs.length === 259 && args.startsWith(nativeArgs)) ? args : null;
+    }
+  }
+  return null;
+}
+
 // A machine may have several profiles. Only retarget an entry generated for
 // this profile whose sole change is the immutable runtime directory.
 function refreshEnabled(options) {
@@ -38,8 +71,12 @@ function refreshEnabled(options) {
   if (p.shortcut) {
     const link = options.shortcuts.readShortcutLink(p.file);
     if (link.target.toLowerCase() !== p.shell.toLowerCase()) return;
-    const decode = args => Buffer.from(args.split(' ').pop(), 'base64').toString('utf16le');
-    before = decode(link.args); after = decode(p.args);
+    const args = shortcutArgs(p.file,link.args);
+    const prefix = p.args.slice(0, p.args.lastIndexOf(' ') + 1);
+    if (!args?.startsWith(prefix)) return;
+    before = Buffer.from(args.slice(prefix.length), 'base64').toString('utf16le');
+    if (prefix + Buffer.from(before, 'utf16le').toString('base64') !== args) return;
+    after = Buffer.from(p.args.slice(prefix.length), 'base64').toString('utf16le');
   } else {
     before = fs.readFileSync(p.file, 'utf8'); after = p.content;
   }
@@ -64,4 +101,4 @@ function setEnabled(on, options) {
   } else fs.rmSync(p.file, { force: true });
   return enabled(options);
 }
-module.exports = { plan, enabled, setEnabled, refreshEnabled };
+module.exports = { plan, enabled, setEnabled, refreshEnabled, shortcutArgs };

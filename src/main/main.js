@@ -1361,7 +1361,7 @@ ipcMain.handle('host:upgrade', e => runHostOperation(async () => {
   const result = await require('./updates').upgradeHost({host,current:app.getVersion(),confirm:async()=>
     (await dialog.showMessageBox(winOf(e), {type:'question',buttons:['Cancel','Upgrade idle host'],defaultId:0,cancelId:0,
       message:'Upgrade the idle background host?',detail:'Connected viewers will briefly reconnect. This action refuses if any host terminal is running.'})).response === 1});
-  if (result.upgraded && hostStartup.enabled(startupOptions())) hostStartup.setEnabled(true,startupOptions());
+  if (result.upgraded) hostStartup.refreshEnabled(startupOptions());
   return result;
 }));
 ipcMain.handle('host:startup', (_e, on) => hostStartup.setEnabled(on === true, startupOptions()));

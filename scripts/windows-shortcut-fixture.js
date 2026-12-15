@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, shell } = require('electron');
-const { plan, setEnabled, enabled, refreshEnabled } = require('../src/main/hostStartup');
+const { plan, setEnabled, enabled, refreshEnabled, shortcutArgs } = require('../src/main/hostStartup');
 
 const dir = process.env.TOTE_SHORTCUT_FIXTURE;
 assert(dir && path.isAbsolute(dir) && path.basename(dir).startsWith('tote-shortcut-'));
@@ -16,7 +16,8 @@ function verify(options) {
   const p = plan(options);
   const link = shell.readShortcutLink(p.file);
   assert.equal(link.target.toLowerCase(), p.shell.toLowerCase());
-  assert.equal(link.args, p.args);
+  assert(p.args.length > 259);
+  assert.equal(shortcutArgs(p.file,link.args), p.args);
 }
 app.disableHardwareAcceleration();
 app.whenReady().then(() => {

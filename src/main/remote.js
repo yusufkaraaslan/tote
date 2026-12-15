@@ -83,7 +83,10 @@ function exec(file, args, { input, inputFile, timeout, abortOn } = {}) {
       len += d.length;
       if (len <= MAX_BUFFER) out.push(d);
     });
-    proc.stderr.on('data', (d) => { const t = d.toString(); err += t; sniff(t); });
+    // A refused connection can close stdin while a batch is still writing.
+    // Its exit code and stderr carry the actual reason for failure.
+    proc.stdin.on('error', () => {});
+    proc.stderr.on('data', (d) => { const t = d.toString(); if (err.length < 65536) err += t; sniff(t); });
     proc.on('error', (e) => {
       clearTimeout(timer);
       resolve({ code: -1, stdout: Buffer.alloc(0), stderr: String(e.message) });
@@ -358,6 +361,20 @@ class RemoteFs {
   // for chokidar, which cannot watch another machine.
   async fingerprint(depth = TREE_DEPTH) {
     return (await this.conn.text(S.fingerprintCommand(this.conn.root, depth, this.ignore))).trim();
+  }
+
+  async reviewGit(args,limit) {
+    const root = this.resolveSafe('.');
+    const result = await this.conn.run(S.reviewGitCommand(root,args),{retry:false});
+    if (result.length > limit) throw Error('Too many entries. Review a smaller project folder.');
+    return result;
+  }
+
+  async reviewFiles(request) {
+    const root = this.resolveSafe('.');
+    for (const name of request.read ? [request.read] : request.entries.map(e=>e[0])) this.resolveSafe(name);
+    const source = fs.readFileSync(path.join(__dirname,'sshReview.py'),'utf8');
+    return this.conn.run(S.reviewFilesCommand(root,source),{input:JSON.stringify(request),retry:false});
   }
 
   async stat(rel) {

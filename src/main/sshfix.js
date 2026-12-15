@@ -192,6 +192,24 @@ case "$(pwd -P)/" in "\${root%/}/"*) ;; *) echo 'Folder escapes workspace' >&2; 
 `;
 }
 
+// Only the host builds these arguments. Start Git and Python independently
+// of the remote shell's GIT_DIR and user startup scripts.
+const reviewEnv = 'env -i PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin LC_ALL=C ';
+function reviewGitCommand(root,args) {
+  if (!['ls-files','ls-tree','cat-file','rev-parse'].includes(args[0])) throw Error('Unknown Git review operation.');
+  const opts = ['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null',
+    '-c','core.untrackedCache=false'];
+  // A repository without a first commit has no HEAD yet (exit code 1).
+  const unborn = args[0] === 'rev-parse' ? ' || [ "$?" -eq 1 ]' : '';
+  return workspaceDirectory(root,root) + reviewEnv +
+    'GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= ' +
+    'GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1 git ' +
+    [...opts,...args].map(shq).join(' ') + unborn;
+}
+function reviewFilesCommand(root,source) {
+  return workspaceDirectory(root,root) + reviewEnv + 'python3 -I -S -X utf8 -c ' + shq(source);
+}
+
 // The two NUL-delimited sections keep spaces, quotes and newlines in filenames
 // unambiguous on both BSD and GNU find. Never follow links or walk descendants.
 function directoryCommand(root, dir) {
@@ -523,6 +541,7 @@ module.exports = {
   stripAnsi, shq, shqPath, remoteResolve,
   connectArgs, silentConnectArgs, probeScript, runArgs, termArgs, checkArgs, exitArgs,
   termCommand, treeCommand, fingerprintCommand, parseProbe, buildTree, parseStat,
+  reviewGitCommand, reviewFilesCommand,
   statCommand, directoryCommand, parseDirectory, transferCommands, catCommand, saveDocumentCommand, writeCommand, createFileCommand, mkdirCommand,
   renameCommand, trashCommand, mkdirpCommand, freeName, posixDir, posixBase,
   authUrl, hostKeyPrompt, hostKeyChanged, socketDead, denied, unreachable, loggedOut,

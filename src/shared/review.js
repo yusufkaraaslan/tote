@@ -18,6 +18,7 @@
     return String(value).replace(/[\x00-\x1f\u007f\u202a-\u202e\u2066-\u2069]/g,
       c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
   }
+  const filename = row=>row.from ? safeName(row.from)+' → '+safeName(row.path) : safeName(row.path);
   function show({where,load,openFile,handoff,notify}) {
     const dialog = node('dialog','change-review');
     dialog.setAttribute('aria-label','Workspace changes');
@@ -103,9 +104,9 @@
       mark();
       dialog.classList.add('drilled');
       toolbar.hidden = false;
-      fileTitle.textContent = safeName(row.path);
+      fileTitle.textContent = filename(row);
       fileTitle.title = fileTitle.textContent;
-      open.hidden = !openFile || row.code === 'deleted' || row.code === 'unsupported' || row.scope === 'conflict';
+      open.hidden = !openFile || row.canOpen===false || row.code === 'deleted' || row.code === 'unsupported' || row.scope === 'conflict';
       busy('Loading saved versions…');
       if (narrow()) prev.focus();
       try {
@@ -143,7 +144,7 @@
     function draw() {
       files.replaceChildren();
       const value = search.value.toLowerCase().trim();
-      const results = rows.filter(r=>r.path.toLowerCase().includes(value));
+      const results = rows.filter(r=>r.path.toLowerCase().includes(value) || r.from?.toLowerCase().includes(value));
       last = null;
       for (const [key,label] of Object.entries(scopes)) {
         const set = results.filter(r=>r.scope === key);
@@ -151,9 +152,9 @@
         files.append(node('h3','',label + ' · ' + set.length));
         for (const row of set) {
           const el = button('','review-file',()=>select(row,el));
-          const icon = {added:'A',deleted:'D',modified:'M',unmerged:'!',unsupported:'?'};
-          el.append(node('b',row.code,icon[row.code]),node('span','',safeName(row.path)));
-          el.setAttribute('aria-label',row.code + ' · ' + safeName(row.path));
+          const icon = {renamed:'R',added:'A',deleted:'D',modified:'M',unmerged:'!',unsupported:'?'};
+          el.append(node('b',row.code,icon[row.code]),node('span','',filename(row)));
+          el.setAttribute('aria-label',row.code + ' · ' + filename(row));
           if (row === selected) last = el;
           files.append(el);
         }

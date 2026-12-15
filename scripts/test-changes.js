@@ -99,3 +99,86 @@ test('review never follows an external symlink or invokes repository filters', {
   assert(!fs.existsSync(path.join(root,'side-effect')));
   assert(!fs.existsSync(path.join(folder,'side-effect')));
 });
+
+test('direct SSH uses bounded, literal Git queries and one batch for working files', {skip:process.platform==='win32'}, async t=>{
+  const {RemoteFs} = require('../src/main/remote');
+  const {root,folder,git,write} = fixture(t);
+  const base = path.join(folder,"Jane's $code (v1)");
+  fs.mkdirSync(base);
+  const exec = [], hooks = [];
+  const conn = {root:base,host:'fixture',run:async (command,{input,retry})=>{
+    exec.push({command,input,retry});
+    if (hooks[0]?.(input)) hooks.shift();
+    return execFileSync('sh',['-c',command],{input,stdio:'pipe',maxBuffer:1024*1024,
+      env:{...process.env,GIT_DIR:folder,GIT_WORK_TREE:root}});
+  }};
+  const files = new RemoteFs(conn,{ignore:[],meta:{}});
+  const ws = {backend:()=>files,active:()=>({id:'ssh',host:conn.host,path:base})};
+  const list = ()=>changes(ws,{type:'list',wsId:'ssh'});
+  const diff = row=>changes(ws,{type:'diff',wsId:'ssh',...row});
+  const name = "quote '$x\n-- ⛄.txt";
+  const rel = child=>path.relative(folder,path.join(base,child));
+  write(rel(name),'first\n'); write(rel('same'),'unchanged\n');
+  write(rel('.gitattributes'),'*.txt filter=example diff=example\n');
+  write(rel('removed'),'remove\n');
+  assert.equal((await list()).rows.length,4,'before the first commit');
+  git('add','-A'); git('commit','-qm','first');
+  write(rel(name),'staged\n');
+  git('add','-A');
+  write(rel(name),'last\n');
+  write(rel('same'),'unchanged\n');
+  fs.unlinkSync(path.join(base,'removed'));
+  for (let n=0;n<80;n++) write(rel('new '+n),'hello\n');
+  git('config','filter.example.clean','touch side-effect; cat');
+  git('config','diff.example.command','touch side-effect');
+  git('config','core.fsmonitor','touch side-effect');
+  fs.symlinkSync(path.join(folder,'outside'),path.join(base,'link'));
+  write('outside','outside the workspace');
+  const index=fs.readFileSync(path.join(root,'.git/index'));
+  exec.length=0;
+  const result = await list(), row = (scope,file=name)=>result.rows.find(r=>r.scope===scope && r.path===file);
+  assert.equal(exec.length,5,'constant SSH channel count independent of the number of files');
+  assert(exec.every(op=>op.retry===false));
+  assert.equal(exec.filter(op=>op.input).length,1);
+  assert.equal(result.rows.length,84);
+  assert(!result.rows.some(r=>r.path==='same' || r.path.includes('outside')));
+  assert.deepEqual((await diff(row('staged'))).hunks[0].lines,['-first','+staged']);
+  assert.deepEqual((await diff(row('working'))).hunks[0].lines,['-staged','+last']);
+  assert.equal((await diff(row('untracked','new 4'))).added,1);
+  assert.equal((await diff(row('working','removed'))).deleted,1);
+  assert.match((await diff(row('untracked','link'))).message,/link/);
+  assert(!fs.existsSync(path.join(root,'side-effect')));
+  assert(!fs.existsSync(path.join(base,'side-effect')));
+  assert.deepEqual(fs.readFileSync(path.join(root,'.git/index')),index);
+  hooks.push(input=>{
+    if (!input || !JSON.parse(input).read) return false;
+    write(rel(name),'different content');
+    return true;
+  });
+  await assert.rejects(diff(row('working')),/Refresh/);
+  await assert.rejects(diff({...row('working'),path:'../outside'}),/Invalid/);
+  fs.symlinkSync(folder,path.join(base,'intermediate'));
+  const stat = JSON.parse(await files.reviewFiles({entries:[['intermediate/outside',null]]}));
+  assert.equal(stat[0][0],'unavailable','do not follow an intermediate link');
+  await assert.rejects(files.reviewFiles({read:'../outside',stamp:[]}),/escapes/);
+});
+
+test('exact staged rename pairs both literal paths and revalidates the source before showing the result',async t=>{
+  const {git,write,list,diff} = fixture(t);
+  write('before.js','same text\n');
+  git('add','-A'); git('commit','-qm','base');
+  git('mv','the folder/before.js','the folder/after.js');
+  write('after.js','editing\n');
+  const {rows} = await list();
+  assert.equal(rows.length,2);
+  const rename = rows.find(r=>r.code==='renamed');
+  assert.equal(rename.from,'before.js');
+  assert.equal(rename.path,'after.js');
+  assert(!rename.object && !rename.before && !rename.after);
+  assert.match((await diff(rename)).message,/identical/);
+  assert.equal((await diff(rows.find(r=>r.scope==='working'))).added,1);
+  await assert.rejects(diff({...rename,from:'../outside'}),/Invalid/);
+  git('reset','-q','HEAD','--','the folder/before.js');
+  await assert.rejects(diff(rename),/Refresh/);
+  assert.equal((await list()).rows.filter(r=>r.code==='renamed').length,0);
+});

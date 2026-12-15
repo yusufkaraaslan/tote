@@ -19,13 +19,22 @@ const cleanPath = file => typeof file === 'string' && file.length <= 4096 && !fi
   !file.split('/').some(segment => !segment || segment === '.' || segment === '..' || segment.toLowerCase() === '.git');
 
 async function git(root,argv,maxBuffer=14*1024*1024) {
+  if (root.remote) {
+    try { return await root.remote.reviewGit(argv,maxBuffer); }
+    catch (e) {
+      if (e.remote && e.kind!=='error') throw Error('Reconnect the SSH workspace to review changes.');
+      if (/not a git repository/i.test(e.message)) throw Error('This workspace is outside a Git repository.');
+      if (/too many entries|too large/i.test(e.message)) throw Error('Too many entries. Review a smaller project folder.');
+      throw Error('Could not read this remote repository. Check Git and repository ownership on the SSH computer.');
+    }
+  }
   const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k)));
   Object.assign(env,{LC_ALL:'C',GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_NO_LAZY_FETCH:'1',
     GIT_ALLOW_PROTOCOL:'',GIT_CONFIG_GLOBAL:os.devNull,GIT_CONFIG_NOSYSTEM:'1',GIT_NO_REPLACE_OBJECTS:'1'});
   try {
     const args = ['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath='+os.devNull,
       '-c','core.untrackedCache=false',...argv];
-    return (await run('git',args,{cwd:root,env,timeout:12000,windowsHide:true,encoding:'buffer',maxBuffer})).stdout;
+    return (await run('git',args,{cwd:root.local,env,timeout:12000,windowsHide:true,encoding:'buffer',maxBuffer})).stdout;
   } catch (e) {
     if (argv[0] === 'rev-parse' && e.code === 1) return null;
     if (e.code === 'ENOENT') throw Error('Git is unavailable on this computer.');
@@ -102,39 +111,112 @@ async function blob(root,item) {
   if (!Number.isSafeInteger(size) || size > LIMIT) return null;
   return git(root,['cat-file','blob',item.oid],LIMIT+100);
 }
+// Batch remote stat and raw hashing so a large folder never creates one
+// SSH channel per file. Filenames are passed as data on stdin.
+async function remoteStats(remote,names,index) {
+  const entries = [];
+  for (const name of names) {
+    if (!cleanPath(name)) continue;
+    const value = index.get(name);
+    const cached = value && !value.intent && !value.conflict && !value.skip && fileMode(value.mode)
+      ? [value.mode,value.size,String(value.mtime),String(value.ctime),value.oid.length] : null;
+    entries.push([name,cached]);
+  }
+  if (!entries.length) return new Map();
+  try {
+    const raw = await remote.reviewFiles({entries});
+    if (raw.length>10*1024*1024) throw Error();
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list) || list.length!==entries.length) throw Error();
+    const result = new Map();
+    for (const [i,values] of list.entries()) {
+      if (!values) continue;
+      const [name,cached] = entries[i];
+      if (!Array.isArray(values) || values.length<5 || values.length>6 ||
+          !['100644','100755','120000','special','unavailable'].includes(values[0]) ||
+          !Number.isSafeInteger(values[1]) || values[1]<0 ||
+          !values.slice(2,5).every(v=>typeof v==='string' && /^-?\d{0,28}$/.test(v))) throw Error();
+      const [mode,size] = values;
+      const same = cached && mode===cached[0] && (values[5]===index.get(name).oid ||
+        size===cached[1] && values[2]===cached[2] && values[3]===cached[3]);
+      result.set(name,{mode,size,same,stamp:values.slice(0,5),unsupported:!fileMode(mode)});
+    }
+    return result;
+  } catch (e) {
+    if (e.remote && e.kind!=='error') throw Error('Reconnect the SSH workspace to review changes.');
+    throw Error('SSH review needs Python 3.7 or later with POSIX file access on the remote computer.');
+  }
+}
+async function remoteRead(remote,name,disk) {
+  if (disk.size>LIMIT) return null;
+  try {
+    const bytes = await remote.reviewFiles({read:name,stamp:disk.stamp});
+    if (bytes.length!==disk.size) throw Error();
+    return bytes;
+  } catch { throw Error('The remote file changed or is unavailable. Refresh the list.'); }
+}
 const codeFor = (old,next) => !old ? 'added' : !next ? 'deleted' : 'modified';
-async function listing(ws,only) {
-  const root = ws.resolveSafe('.');
-  const identity = target(ws,'.'), spec = only || '.';
+// Match unique, identical staged blobs. Edited or ambiguous moves stay as
+// separate additions/deletions so review never guesses at provenance.
+function exactRenames(rows) {
+  const blobs = new Map(), paired = new Set();
+  for (const row of rows) {
+    const key = row.object;
+    delete row.object;
+    if (!key) continue;
+    if (!blobs.has(key)) blobs.set(key,{adds:[],drops:[]});
+    const pair = blobs.get(key);
+    (row.code==='added' ? pair.adds : pair.drops).push(row);
+  }
+  for (const {adds,drops} of blobs.values()) {
+    if (adds.length!==1 || drops.length!==1) continue;
+    const dest = adds[0], source = drops[0];
+    dest.from = source.path;
+    dest.code = 'renamed';
+    dest.revision = digest([dest.revision,source.revision]);
+    if (source.before) dest.before = source.before;
+    paired.add(source);
+  }
+  return rows.filter(row=>!paired.has(row));
+}
+async function listing(ws,only,from) {
+  const root = ws.active().host ? {remote:ws.backend()} : {local:ws.resolveSafe('.')};
+  if (root.remote) root.remote.resolveSafe('.');
+  const identity = target(ws,'.'), specs = only ? [only] : ['.'];
+  if (only && from) specs.push(from);
   const rev = await git(root,['rev-parse','--verify','--quiet','HEAD'],256);
   const head = rev?.toString().trim();
   if (head && !objectId.test(head)) throw Error('Unsupported Git revision.');
   const [staged,committed,others] = await Promise.all([
-    git(root,['ls-files','--stage','--debug','-t','-z','--',spec]),
-    head ? git(root,['ls-tree','-r','-z',head,'--',spec]) : Buffer.alloc(0),
-    git(root,['ls-files','--others','--exclude-standard','-z','--',spec]),
+    git(root,['ls-files','--stage','--debug','-t','-z','--',...specs]),
+    head ? git(root,['ls-tree','-r','-z',head,'--',...specs]) : Buffer.alloc(0),
+    git(root,['ls-files','--others','--exclude-standard','-z','--',...specs]),
   ]);
   const index = indexOf(staged), tree = treeOf(committed);
   const untracked = new Set(others.toString().split('\0').filter(Boolean));
-  const names = only ? [only] : new Set([...index.keys(),...tree.keys(),...untracked]);
-  const rows = [];
-  let partial = false, scanned = 0, hashBudget = 64*1024*1024;
-  for (const name of names) {
-    if (++scanned > MAX_SCAN || rows.length >= MAX_ROWS) { partial = true; break; }
+  const names = only ? new Set(specs) : new Set([...index.keys(),...tree.keys(),...untracked]);
+  const rows = [], candidates = [...names].slice(0,MAX_SCAN);
+  const stats = root.remote ? await remoteStats(root.remote,candidates,index) : null;
+  let partial = names.size > MAX_SCAN, hashBudget = 64*1024*1024;
+  for (const name of candidates) {
+    if (rows.length >= MAX_ROWS) { partial = true; break; }
     if (!cleanPath(name)) { partial = true; continue; }
     const before = tree.get(name), entry = index.get(name), after = entry?.intent ? null : entry;
     const add = (scope,code,disk) => {
       const revision = digest([identity,name,scope,code,descriptor(before),descriptor(entry),disk?.stamp]);
-      rows.push({path:name,scope,code,revision,...(only ? {before,after,disk} : {})});
+      const side = code==='added' ? after : code==='deleted' ? before : null;
+      const object = scope==='staged' && side && fileMode(side.mode) ? side.oid : null;
+      const supported = scope==='staged' ? !!after && fileMode(after.mode) : disk && !disk.unsupported;
+      rows.push({path:name,scope,code,revision,object,canOpen:!!supported,...(only ? {before,after,disk} : {})});
     };
     if (entry?.conflict) { add('conflict','unmerged'); continue; }
     if (before?.oid !== after?.oid || before?.mode !== after?.mode) add('staged',codeFor(before,after));
     if (entry?.skip || entry?.mode === '160000' || (!entry && !untracked.has(name))) continue;
-    const disk = await workFile(ws,name,after);
+    const disk = stats ? stats.get(name) : await workFile(ws,name,after);
     if (untracked.has(name)) { if (disk) add('untracked','added',disk); continue; }
     if (!disk) { if (after) add('working','deleted'); continue; }
     if (disk.same) continue;
-    if (after && fileMode(disk.mode) && disk.mode === after.mode && disk.size <= hashBudget && disk.size <= 4*1024*1024) {
+    if (!stats && after && fileMode(disk.mode) && disk.mode === after.mode && disk.size <= hashBudget && disk.size <= 4*1024*1024) {
       hashBudget -= disk.size;
       const content = await readBytes(disk.file,4*1024*1024).catch(()=>null);
       if (content && blobId(content,after.oid.length) === after.oid) continue;
@@ -142,7 +224,7 @@ async function listing(ws,only) {
     add('working',disk.unsupported ? 'unsupported' : codeFor(after,disk),disk);
   }
   if (target(ws,'.') !== identity) throw Error('Workspace changed. Refresh the file list.');
-  return {root,identity,rows,partial,commit:head?.slice(0,10) || ''};
+  return {root,identity,rows:exactRenames(rows),partial,commit:head?.slice(0,10) || ''};
 }
 function patch(old,next) {
   if (!old || !next) return {message:'This version is too large or is a link or special file. Inline review supports regular files up to 768 KiB.'};
@@ -164,24 +246,26 @@ function patch(old,next) {
 }
 async function changes(ws,request) {
   if (request?.wsId !== ws.active().id) throw Error('The selected workspace changed.');
-  if (ws.active().host) throw Error('For Git review, open the computer hosting this SSH workspace through Devices.');
   if (request.type === 'list') {
     const {rows,partial,commit} = await listing(ws);
     return {rows,partial,commit};
   }
-  if (request.type !== 'diff' || !cleanPath(request.path) || typeof request.revision !== 'string')
+  if (request.type !== 'diff' || !cleanPath(request.path) || typeof request.revision !== 'string' ||
+      (request.from!=null && (!cleanPath(request.from) || request.from===request.path)))
     throw Error('Invalid change selection.');
-  const {root,rows,identity} = await listing(ws,request.path);
-  const row = rows.find(r=>r.scope === request.scope && r.revision === request.revision);
+  const {root,rows,identity} = await listing(ws,request.path,request.from);
+  const row = rows.find(r=>r.path===request.path && r.scope===request.scope && r.revision===request.revision);
   if (!row) throw Error('The file or index changed. Refresh the list before reviewing.');
   if (row.scope === 'conflict') return {message:'Unresolved merge conflict. Resolve it in your Git tool.'};
   const left = row.scope === 'staged' ? row.before : row.after;
   const right = row.scope === 'staged' ? row.after : row.disk;
+  if (row.code==='renamed') return {message:'Renamed with identical content.',oldMode:left.mode,newMode:right.mode};
   const old = await blob(root,left);
   const next = row.scope === 'staged' ? await blob(root,row.after) : row.disk ?
-    row.disk.unsupported ? null : await readBytes(ws.resolveSafe(request.path),LIMIT) : Buffer.alloc(0);
+    row.disk.unsupported ? null : root.remote ? await remoteRead(root.remote,request.path,row.disk) :
+      await readBytes(ws.resolveSafe(request.path),LIMIT) : Buffer.alloc(0);
   if (identity !== target(ws,'.')) throw Error('Workspace changed during review.');
-  if (row.disk && digest((await workFile(ws,request.path))?.stamp || null) !== digest(row.disk.stamp || null))
+  if (!root.remote && row.disk && digest((await workFile(ws,request.path))?.stamp || null) !== digest(row.disk.stamp || null))
     throw Error('File changed while loading. Refresh the list.');
   return {...patch(old,next),oldMode:left?.mode,newMode:right?.mode};
 }

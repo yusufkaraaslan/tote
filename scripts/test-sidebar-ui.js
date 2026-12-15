@@ -10,11 +10,13 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'tote-sidebar-ui-'));
 app.setPath('userData', path.join(scratch, 'profile'));
 function finish(code) {
   for (const win of BrowserWindow.getAllWindows()) win.destroy();
-  try { fs.rmSync(scratch, { recursive: true, force: true }); }
+  try { fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }); }
   catch (error) { console.warn('Could not remove temporary UI fixture:', error.code); }
   app.exit(code);
 }
 setTimeout(() => { console.error('Sidebar UI harness exceeded 90 seconds'); finish(1); }, 90000).unref();
+const accessible = process.argv.includes('--accessibility');
+if (accessible) app.commandLine.appendSwitch('force-renderer-accessibility');
 const source = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
 const names = [...new Set([...source.matchAll(/\btote\.(\w+)/g)].map(m => m[1]))];
 const preload = path.join(scratch, 'preload.js');
@@ -55,9 +57,19 @@ Object.assign(api, {
   testCalls: async () => calls,
   listWorkspaces: async () => ({ active, list }), setActiveWorkspace: async id => { active = id; },
   reorderWorkspaces: async ids => { list.sort((a,b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return {active,list}; },
-  getViews: async () => ({tote:{tabs:[],docs:[],activeGroup:'build',groups:[{id:'build',name:'Build',tree:{id:'files-test',kind:'files',ref:'files'},focus:'files-test'},{id:'research',name:'Research',tree:null}]}}),
+  getViews: async () => ({tote:{tabs:[],docs:[],activeGroup:'build',groups:[{id:'build',name:'Build',tree:${accessible} ? {type:'leaf',id:'files-test',kind:'files',ref:'files'} : null,focus:${accessible} ? 'files-test' : null},{id:'research',name:'Research',tree:null}]}}),
   devicesList: async () => ({devices:[],share:{}}), devicesOpen: async () => [],
 });
+if (${accessible}) {
+  list.length = 7;
+  api.tree = async () => [
+    {name:'src',path:'src',type:'dir',children:[
+      {name:'migration.js',path:'src/migration.js',type:'file',kind:'text'},
+      {name:'migration.test.js',path:'src/migration.test.js',type:'file',kind:'text'}]},
+    {name:'fixtures',path:'fixtures',type:'dir',children:[]},
+    {name:'notes.md',path:'notes.md',type:'file',kind:'text'}];
+  api.readDoc = async () => ({kind:'text',text:'function load(save) {\\n  if (save.version < 3) return migrate(save);\\n  return save;\\n}\\n'});
+}
 let savedViews;
 api.getViewsSnapshot = async () => ({protocol:1,views:savedViews || await api.getViews(),revisions:{}});
 api.patchViews = async patch => {
@@ -88,6 +100,11 @@ app.whenReady().then(async () => {
     win.showInactive();
     for (let i = 0; i < 50 && !(await run("document.querySelectorAll('.ws-tab').length")); i++) await new Promise(r => setTimeout(r, 100));
     await settle();
+    if (accessible) {
+      await require('./check-accessibility-ui')({win,run,settle});
+      assert.deepEqual(errors,[]);
+      return finish(0);
+    }
     assert.equal(await run("document.querySelectorAll('.ws-tab').length"), 24);
     assert.equal(await run("document.querySelector('#ws-bar').offsetWidth"), 230);
     assert.equal(await run("document.querySelector('#group-bar').previousElementSibling.getAttribute('aria-label')"), 'tote');

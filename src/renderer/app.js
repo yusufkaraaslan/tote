@@ -129,9 +129,7 @@ function renderWorkspaceSwitcher() {
       } else {
         if (state.workspaces.list.length > 1) menu.appendChild(ctxItem('remove workspace (keeps files on disk)', () => removeWorkspace(w), true));
       }
-      menu.style.left = e.clientX + 'px';
-      menu.style.top = e.clientY + 'px';
-      menu.classList.remove('hidden');
+      menuNavigation.show(e);
     };
     tab.draggable = !state.device?.readOnly;
     tab.ondragstart = (e) => {
@@ -990,18 +988,28 @@ $('#btn-add-tab').onclick = (e) => {
     item.onclick = () => { menu.classList.add('hidden'); openTab(p.id); };
     menu.appendChild(item);
   }
-  showPanePicker(menu, 'Open web', $('#btn-add-tab'));
+  showPanePicker(menu, 'Open web', document.activeElement === $('#w-web') ? $('#w-web') : $('#btn-add-tab'));
 };
 document.addEventListener('click', () => $('#tab-add-menu').classList.add('hidden'));
 
 /* ---------------- workspace tree ---------------- */
+const treeNavigation = fileTreeNavigation($('#tree'),()=>{
+  const leaf = panes.get('files')?.el.dataset.leaf;
+  if (leaf) focusPane(leaf,{focusContent:false});
+});
+let treeRequest = 0;
 async function refreshTree() {
+  const ticket = ++treeRequest, device = state.deviceKey;
   if (state.device?.readOnly) { state.treeData = []; state.treeWs = null; renderTree(); return; }
   const ws = state.workspaces.active;
+  const current = () => ticket === treeRequest && state.deviceKey === device && state.workspaces.active === ws;
   try {
-    state.treeData = await tote.tree();
+    const data = await tote.tree();
+    if (!current()) return;
+    state.treeData = data;
     state.treeWs = ws;
   } catch (e) {
+    if (!current()) return;
     // A disconnected remote is a state, not a failure, and the banner carries
     // the reason -- but what is already on screen decides what to do with it.
     //
@@ -1018,7 +1026,9 @@ async function refreshTree() {
       renderTree();
     }
     if (isRemote(activeWorkspace())) {
-      state.remote[ws] = await tote.remoteState(ws);
+      const info = await tote.remoteState(ws);
+      if (!current()) return;
+      state.remote[ws] = info;
       renderRemote();
       return;
     }
@@ -1030,29 +1040,39 @@ async function refreshTree() {
 }
 
 function renderTree() {
-  const host = $('#tree');
-  host.innerHTML = '';
-  host.appendChild(renderNodes(state.treeData, ''));
+  treeNavigation.replace(JSON.stringify([state.deviceKey,state.workspaces.active]),renderNodes(state.treeData, '',1));
 }
 
 // ASCII tree: rows are flat, each carrying its guide string (├─ └─ │)
 // computed from ancestor context, instead of nested indents and icons.
-function renderNodes(nodes, prefix) {
+function renderNodes(nodes, prefix, level) {
   const frag = document.createDocumentFragment();
   nodes.forEach((n, i) => {
     const last = i === nodes.length - 1;
     const row = document.createElement('div');
     const sel = state.treeSel && state.treeSel.ws === state.workspaces.active && state.treeSel.path === n.path;
     row.className = 'tree-row' + (sel ? ' sel' : '');
+    row.dataset.path = n.path;
+    row.tabIndex = -1;
+    row.setAttribute('role','treeitem');
+    row.setAttribute('aria-label',n.name);
+    row.setAttribute('aria-selected',String(!!sel));
+    row.setAttribute('aria-level',level);
+    row.setAttribute('aria-setsize',nodes.length);
+    row.setAttribute('aria-posinset',i+1);
+    row.setAttribute('aria-keyshortcuts','Shift+F10');
     const guide = document.createElement('span');
     guide.className = 'guide';
+    guide.setAttribute('aria-hidden','true');
     guide.textContent = prefix + (last ? '└─ ' : '├─ ');
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = n.type === 'dir' ? n.name + '/' : n.name;
+    name.title = n.path;
     row.append(guide, name);
     if (n.type === 'dir') {
       row.classList.add('dir');
+      row.setAttribute('aria-expanded',String(state.expanded.has(n.path)));
       row.onclick = () => {
         state.expanded.has(n.path) ? state.expanded.delete(n.path) : state.expanded.add(n.path);
         renderTree();
@@ -1061,6 +1081,7 @@ function renderNodes(nodes, prefix) {
       row.onclick = (e) => openFile(n, e);
       const download = document.createElement('button');
       download.className = 'tree-download';
+      download.tabIndex = -1; // also available in the item's actions menu
       download.textContent = '↓';
       download.title = 'Download to this computer';
       download.setAttribute('aria-label', 'Download ' + n.name);
@@ -1070,20 +1091,20 @@ function renderNodes(nodes, prefix) {
     row.oncontextmenu = (e) => {
       e.preventDefault();
       e.stopPropagation();
-      showContextMenu(e.clientX, e.clientY, n);
+      treeNavigation.select(row);
+      showContextMenu(e, n);
     };
     frag.appendChild(row);
     if (n.type === 'dir' && state.expanded.has(n.path) && n.children) {
-      frag.appendChild(renderNodes(n.children, prefix + (last ? '   ' : '│  ')));
+      frag.appendChild(renderNodes(n.children, prefix + (last ? '   ' : '│  '),level+1));
     }
   });
   return frag;
 }
 
 /* ---------------- context menu ---------------- */
-function hideContextMenu() {
-  $('#context-menu').classList.add('hidden');
-}
+const menuNavigation = contextNavigation($('#context-menu'),treeNavigation.focus);
+function hideContextMenu() { menuNavigation.close(); }
 document.addEventListener('click', hideContextMenu);
 // Any right-click elsewhere replaces (or just closes) the open menu; Esc closes it.
 document.addEventListener('contextmenu', hideContextMenu, true);
@@ -1091,7 +1112,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') hideContextMenu(); 
 addEventListener('blur', hideContextMenu);
 
 function ctxItem(label, fn, danger) {
-  const el = document.createElement('div');
+  const el = document.createElement('button');
+  el.type = 'button';
   el.className = 'ctx-item' + (danger ? ' danger' : '');
   el.textContent = label;
   el.onclick = async () => {
@@ -1122,14 +1144,14 @@ const fileTransfers = window.FileTransfer.actions({
 });
 $('#btn-upload').onclick = () => fileTransfers.pick();
 $('#transfer-bar button').onclick = fileTransfers.cancel;
-function showContextMenu(x, y, node) {
+function showContextMenu(event, node) {
   const menu = $('#context-menu');
   menu.innerHTML = '';
   const parentDir = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : '.';
   // Handing a file to this machine's file manager or default app cannot mean
   // anything for a file on another machine, so those entries are simply absent
   // rather than present and failing.
-  const local = !isRemote(activeWorkspace());
+  const local = !state.deviceKey && !isRemote(activeWorkspace());
 
   if (node.type === 'file') {
     menu.appendChild(ctxItem('Open', () => openFile(node)));
@@ -1179,10 +1201,7 @@ function showContextMenu(x, y, node) {
     }, true),
   );
 
-  menu.classList.remove('hidden');
-  const mw = 200;
-  menu.style.left = Math.min(x, innerWidth - mw - 8) + 'px';
-  menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + 'px';
+  menuNavigation.show(event);
 }
 
 /* ---------------- doc panes ---------------- */
@@ -1221,7 +1240,19 @@ async function openFile(node, e) {
   // highlighted in the tree until another file opens (per space: paths repeat)
   state.treeSel = { ws: state.workspaces.active, path: node.path };
   renderTree();
+  const fromTree = document.activeElement?.matches('.tree-row') && !e?.detail;
+  const group = tiles(), key = state.deviceKey;
   await openDoc(node.path, { newPane: !!(e && (e.metaKey || e.ctrlKey)) });
+  if (!fromTree || key!==state.deviceKey || group!==tiles()) return;
+  // The source textarea is created asynchronously. Only move focus if
+  // this is still the file the user chose and no other control took it.
+  const doc = focusedDoc() || wsDocs().find(d=>d.path===node.path);
+  if (!doc || doc.path!==node.path) return;
+  await docPane(doc.id)?.loading;
+  const active = document.activeElement;
+  if (key===state.deviceKey && group===tiles() && focusedDoc()?.id===doc.id && doc.path===node.path
+      && (active===document.body || active?.dataset.path===node.path))
+    focusActivePaneContent();
 }
 
 // The single entry point for showing a file in a pane.
@@ -1278,6 +1309,8 @@ async function loadDoc(id) {
   const p = docPane(id);
   if (!doc || !p) return;
   p.title.textContent = doc.path;
+  p.head.setAttribute('aria-label',doc.path + ' pane actions');
+  p.head.querySelector('.pane-x').setAttribute('aria-label','Close ' + doc.path);
   p.el.title = doc.path;
 
   const wanted = doc.path;
@@ -1812,7 +1845,7 @@ async function sendToTab(relPath) {
  * files each one under the right device, current or not. */
 
 const LOCAL = '';                    // this machine's slice key
-const SLICE = ['hostProviders', 'profiles', 'workspaces', 'treeData', 'treeWs', 'views', 'tabs', 'activeTab', 'terms',
+const SLICE = ['hostProviders', 'profiles', 'workspaces', 'treeData', 'treeWs', 'treeSel', 'views', 'tabs', 'activeTab', 'terms',
                'sessions', 'cliAvail', 'docs', 'docOrder', 'remote', 'activeTermByWs', 'expanded',
                'sliceLoaded', 'deviceDown', 'deviceDownReason', 'needsReattach'];
 state.deviceKey = LOCAL;
@@ -1820,7 +1853,7 @@ state.slices = new Map();            // device key -> a stashed slice (never the
 
 function freshSlice() {
   return {
-    hostProviders: [], profiles: [], workspaces: { active: null, list: [] }, treeData: [], treeWs: null, views: {},
+    hostProviders: [], profiles: [], workspaces: { active: null, list: [] }, treeData: [], treeWs: null, treeSel:null, views: {},
     tabs: new Map(), activeTab: null, terms: new Map(), sessions: new Map(), cliAvail: new Map(),
     docs: new Map(), docOrder: [], remote: {}, activeTermByWs: {}, expanded: new Set(['inbox']),
     sliceLoaded: false, deviceDown: false, deviceDownReason: '', needsReattach: false,
@@ -2029,7 +2062,9 @@ async function renderDeviceMenu() {
   const menu = $('#device-menu');
   menu.innerHTML = '';
   const item = (label, sub, fn, off) => {
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.disabled = !!off;
     el.className = 'term-menu-item' + (off ? ' off' : '');
     el.appendChild(document.createTextNode(label));
     if (sub) {
@@ -2038,7 +2073,7 @@ async function renderDeviceMenu() {
       sp.textContent = sub;
       el.appendChild(sp);
     }
-    if (fn && !off) el.onclick = fn;
+    if (fn && !off) el.onclick = () => { closeDeviceMenu(); fn(); };
     menu.appendChild(el);
     return el;
   };
@@ -2086,15 +2121,30 @@ async function renderDeviceMenu() {
     : 'This machine is not shared — Settings → Behavior to turn it on.');
 }
 
+function closeDeviceMenu(restore=false) {
+  $('#device-menu').classList.add('hidden');
+  $('#btn-device').setAttribute('aria-expanded','false');
+  if (restore) $('#btn-device').focus();
+}
+$('#device-wrap').addEventListener('keydown',e=>{
+  if ($('#device-menu').classList.contains('hidden')) return;
+  if (e.key==='Escape') { e.preventDefault(); e.stopPropagation(); closeDeviceMenu(true); }
+  if (e.key==='Tab') requestAnimationFrame(()=>{
+    if (!$('#device-wrap').contains(document.activeElement)) closeDeviceMenu();
+  });
+});
 $('#btn-device').onclick = async (e) => {
   e.stopPropagation();
   const menu = $('#device-menu');
-  if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
+  if (!menu.classList.contains('hidden')) { closeDeviceMenu(); return; }
   menu.classList.remove('hidden');
+  $('#btn-device').setAttribute('aria-expanded','true');
   await renderDeviceMenu();
+  if (!menu.classList.contains('hidden') && !e.detail && document.activeElement===$('#btn-device'))
+    menu.querySelector('button:enabled')?.focus();
 };
 document.addEventListener('click', (e) => {
-  if (!$('#device-wrap').contains(e.target)) $('#device-menu').classList.add('hidden');
+  if (!$('#device-wrap').contains(e.target)) closeDeviceMenu();
 });
 
 // A machine dropped. Its slice keeps everything; main keeps retrying.
@@ -2395,7 +2445,7 @@ const XTERM_THEME = {
   magenta: '#b48ead',
   cyan: '#88b3a0',
   white: '#c9c9c4',
-  brightBlack: '#4a4a44',
+  brightBlack: '#94948b',
   brightRed: '#e0907c',
   brightGreen: '#a9c48f',
   brightYellow: '#e0a458',
@@ -2451,6 +2501,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     fontFamily: '"SF Mono", Menlo, Consolas, monospace',
     fontSize: 13,
     scrollback: 5000, // Match the host mirror and Android viewer.
+    screenReaderMode:!!state.settings.terminalReader,
     cursorBlink: true,
     theme: XTERM_THEME,
   });
@@ -2460,6 +2511,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     term.loadAddon(fit);
   }
   term.open(pane.body);
+  term.textarea?.setAttribute('aria-label',title+' terminal input');
 
   const clip = window.TermClipboard.create(term, {
     readText: () => tote.readClipboardText(),
@@ -2477,9 +2529,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     window.Tasks?.termMenu(entry,menu);
     menu.appendChild(ctxItem('Paste', clip.paste));
     menu.appendChild(ctxItem('Select all', () => term.selectAll()));
-    menu.classList.remove('hidden');
-    menu.style.left = Math.max(8, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
-    menu.style.top = Math.max(8, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
+    menuNavigation.show(e,pane.head);
   }, true);
 
   const deviceKey = state.deviceKey;
@@ -2548,7 +2598,7 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   };
   const ALT_ARROW = { ArrowUp: 'A', ArrowDown: 'B' };
   term.attachCustomKeyEventHandler((e) => {
-    if (window.WorkspaceSearch?.shortcut(e) || !clip.key(e)) return false;
+    if (filesShortcut(e) || window.WorkspaceSearch?.shortcut(e) || !clip.key(e)) return false;
     if (e.type !== 'keydown') return true;
     if (e.altKey && !e.ctrlKey && !e.metaKey && ALT_ARROW[e.key]) {
       // xterm modifier code: 1 + Shift(1) + Alt(2)
@@ -2721,7 +2771,7 @@ $('#btn-new-term').onclick = async (e) => {
   const menu = $('#term-menu');
   if (menu.classList.contains('hidden')) {
     await renderTermMenu();
-    showPanePicker(menu, 'New terminal', $('#btn-new-term'));
+    showPanePicker(menu, 'New terminal', document.activeElement === $('#w-term') ? $('#w-term') : $('#btn-new-term'));
   } else {
     menu.classList.add('hidden');
   }
@@ -2800,6 +2850,13 @@ function paneShell(key, titleText, dotColor) {
   el.dataset.pane = key;
   const head = document.createElement('div');
   head.className = 'pane-head';
+  head.tabIndex = 0;
+  head.setAttribute('role','group');
+  head.setAttribute('aria-label',titleText + ' pane actions');
+  head.setAttribute('aria-haspopup','menu');
+  head.setAttribute('aria-keyshortcuts','Shift+F10');
+  head.setAttribute('aria-description','Enter for actions');
+  head.addEventListener('focus',()=>{ if (el.dataset.leaf) focusPane(el.dataset.leaf,{focusContent:false}); });
   const idx = document.createElement('span');
   idx.className = 'pane-idx';
   const dot = document.createElement('span');
@@ -2808,6 +2865,7 @@ function paneShell(key, titleText, dotColor) {
   const title = document.createElement('span');
   title.className = 'pane-title';
   title.textContent = titleText;
+  title.title = 'Enter or Shift+F10 for actions · Double-click to zoom';
   const ctrls = document.createElement('span');
   ctrls.className = 'pane-ctrls';       // per-kind head controls; empty for most panes
   const keyHint = document.createElement('span');
@@ -2927,6 +2985,7 @@ function applyTiles() {
     p.el.dataset.leaf = lf.id;
     p.el.classList.remove('hidden');
     p.el.classList.toggle('focused', S.focus === lf.id);
+    p.el.inert = !!S.zoom && S.zoom!==lf.id;
     p.el.style.left = r.x + 'px';
     p.el.style.top = r.y + 'px';
     p.el.style.width = r.w + 'px';
@@ -2940,7 +2999,8 @@ function applyTiles() {
     }
   }
 
-  for (const el of $('#tiles').querySelectorAll('.sharing-web')) el.inert = el.classList.contains('hidden');
+  for (const el of $('#tiles').querySelectorAll('.sharing-web'))
+    el.inert = el.classList.contains('hidden') || !!S.zoom && el.dataset.leaf!==S.zoom;
 
   // number the visible panes in leaf order — the index is what ⌘1-9 focuses
   live.forEach((lf, i) => {
@@ -2960,19 +3020,31 @@ function applyTiles() {
 }
 
 function renderDividers(S, host, visible) {
-  $('#tiles').querySelectorAll('.divider').forEach((d) => d.remove());
-  if (S.zoom) return;                       // nothing to drag while zoomed
-  for (const d of T.dividersFor(visible.tree, host, { gutter: GUTTER })) {
+  // Keep each separator mounted while its ratio changes. Replacing it
+  // would lose focus and interrupt key repeats or screen reader feedback.
+  const remaining = new Map([...$('#tiles').querySelectorAll('.divider')].map(el=>[el.dataset.split,el]));
+  for (const d of S.zoom ? [] : T.dividersFor(visible.tree,host,{gutter:GUTTER})) {
     d.path = visible.path(d.path);
-    const el = document.createElement('div');
+    const id = d.path.join('');
+    const el = remaining.get(id) || document.createElement('div');
+    remaining.delete(id);
+    el.dataset.split = id;
+    const ratio = d.path.reduce((node,k)=>node[k],S.tree).ratio;
+    keyboardDivider(el,d,ratio,value=>T.clampRatio(d.host,d.dir,value,MIN_PANE),value=>{
+      if (tiles()!==S || S.zoom || !el.isConnected || state.deviceDown || state.device?.readOnly) return;
+      S.tree = T.setRatio(S.tree,d.path,value);
+      applyTiles();
+      saveViews();
+    });
     el.className = 'divider ' + d.dir;
     el.style.left = d.rect.x + 'px';
     el.style.top = d.rect.y + 'px';
     el.style.width = d.rect.w + 'px';
     el.style.height = d.rect.h + 'px';
-    el.addEventListener('mousedown', (e) => startDividerDrag(e, d));
-    $('#tiles').appendChild(el);
+    el.onmousedown = e => startDividerDrag(e,d);
+    if (!el.isConnected) $('#tiles').appendChild(el);
   }
+  for (const el of remaining.values()) el.remove();
 }
 
 /* ----- interaction ----- */
@@ -3088,6 +3160,7 @@ function toggleZoom() {
  * it the guest swallows mousemove the moment the cursor crosses it. */
 function startDividerDrag(e, d) {
   e.preventDefault();
+  if (e.button!==0 || state.deviceDown || state.device?.readOnly) return;
   document.body.classList.add('dragging');
   const S = tiles();
   const move = (ev) => {
@@ -3223,9 +3296,7 @@ function renderGroupBar() {
       menu.appendChild(ctxItem('switch here', () => switchGroup(g.id)));
       menu.appendChild(ctxItem('rename…', () => renameGroup(g)));
       if (gs.length > 1) menu.appendChild(ctxItem('close group', () => closeGroup(g.id), true));
-      menu.style.left = e.clientX + 'px';
-      menu.style.top = e.clientY + 'px';
-      menu.classList.remove('hidden');
+      menuNavigation.show(e);
     };
     host.appendChild(chip);
   }
@@ -3328,11 +3399,7 @@ function paneMenu(e, leafId) {
     menu.appendChild(ctxItem('move to new group', () => moveToGroup(leafId, newGroup().id)));
   }
   menu.appendChild(ctxItem('close pane', () => closePane(leafId), true));
-  menu.classList.remove('hidden');
-  const anchor = e.currentTarget === t?.accessButton ? t.accessButton.getBoundingClientRect() : null;
-  menu.style.left = Math.max(0, Math.min(anchor?.left ?? e.clientX, innerWidth - menu.offsetWidth)) + 'px';
-  menu.style.top = Math.max(0, Math.min(anchor?.bottom ?? e.clientY, innerHeight - menu.offsetHeight)) + 'px';
-  if (anchor && !e.detail) menu.querySelector('button')?.focus();
+  menuNavigation.show(e);
 }
 
 async function renameGroup(g) {
@@ -3373,7 +3440,8 @@ function focusPaneContent(lf, { claim = true } = {}) {
     const p = panes.get(paneKey(lf));
     const ta = p && p.body.querySelector('textarea.doc-src');
     if (ta) ta.focus();
-  }
+    else if (p?.head) p.head.focus({preventScroll:true});
+  } else if (lf.kind==='files') treeNavigation.focus();
 }
 
 function focusActivePaneContent({ claim = false } = {}) {
@@ -3415,7 +3483,7 @@ addEventListener('keydown', (e) => {
   if (!$('#settings-modal').classList.contains('hidden')) {
     if (e.key === 'Escape' && !document.querySelector('.modal:not(.hidden)')) {
       e.preventDefault();
-      $('#settings-modal').classList.add('hidden');
+      closeSettings();
     }
     return;
   }
@@ -3423,6 +3491,7 @@ addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); window.AgentCenter?.close(); }
     return;
   }
+  if (filesShortcut(e)) { e.preventDefault(); focusFiles(); return; }
   // Plain Cmd/Ctrl+S. A new modifier shape in this listener -- MOD is Cmd+Alt
   // for pane keys -- but nothing else in Tote has anything to save.
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
@@ -3536,8 +3605,22 @@ function updateKeyline() {
 }
 setInterval(updateKeyline, 1000);
 
+function filesShortcut(e) {
+  return (IS_MAC ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.code==='KeyE';
+}
+function focusFiles() {
+  if ($('#btn-files').disabled || state.deviceDown) return;
+  const S = tiles();
+  const leaf = T.leaves(S.tree).find(l=>l.kind==='files') || openFilesPane();
+  if (S.zoom) { S.zoom = null; applyTiles(); }
+  focusPane(leaf.id);
+}
+$('#w-files').onclick = focusFiles;
+$('#btn-files').title = 'Files pane · ' + (IS_MAC?'⌘⇧E':'Ctrl+Shift+E') + ' to browse';
 // Keyline hints name the real modifier off macOS.
 if (!IS_MAC) {
+  $('#w-files kbd').textContent = 'Ctrl+Shift+E';
+  $('#w-web kbd').textContent = 'Ctrl+Enter';
   for (const b of document.querySelectorAll('#keyline b')) {
     b.textContent = b.textContent.replace('⌘⌥', 'ctrl+alt+').replace('⌘', 'ctrl+');
   }
@@ -3839,6 +3922,7 @@ function renderSettings() {
   window.AgentCenter?.settings();
   // behavior + device toggles
   $('#set-bridge').checked = state.settings.bridgeDownloads !== false;
+  $('#set-reader').checked = !!state.settings.terminalReader;
   // Keep-awake belongs to the machine on screen -- including another one, whose
   // agents are the ones that need it -- so it is read from that machine's host.
   $('#awake-who').textContent = state.device ? state.device.name : 'this machine';
@@ -3950,14 +4034,36 @@ async function renderDevicesSection() {
   }
 }
 
+let settingsOpener;
+function closeSettings() {
+  $('#settings-modal').classList.add('hidden');
+  const origin = settingsOpener;
+  settingsOpener = null;
+  (origin?.isConnected && origin.getClientRects().length && origin!==document.body && !origin.disabled
+    ? origin : $('#btn-settings')).focus({preventScroll:true});
+}
 $('#btn-settings').onclick = () => {
+  if ($('#settings-modal').classList.contains('hidden')) settingsOpener = document.activeElement;
   renderSettings();
   $('#settings-modal').classList.remove('hidden');
   $('#btn-settings-close').focus();
 };
-$('#btn-settings-close').onclick = () => $('#settings-modal').classList.add('hidden');
+$('#btn-settings-close').onclick = closeSettings;
 $('#btn-repo').onclick = () => tote.openExternal('https://github.com/yusufkaraaslan/tote');
 $('#btn-open-config').onclick = () => tote.openConfigDir();
+
+$('#set-reader').onchange = async ({target}) => {
+  const enabled = target.checked;
+  target.disabled = true;
+  try {
+    const settings = {...await tote.getSettings(),terminalReader:enabled};
+    await tote.saveSettings(settings);
+    state.settings = settings;
+    for (const slice of [state,...state.slices.values()])
+      for (const {term} of slice.terms.values()) term.options.screenReaderMode = enabled;
+  } catch (e) { target.checked = !enabled; toast(e.message,'error'); }
+  finally { target.disabled = false; }
+};
 
 $('#set-bridge').onchange = async (e) => {
   state.settings.bridgeDownloads = e.target.checked;

@@ -21,6 +21,7 @@
     "dist:win": "electron-builder --win",
     "install:mac": "scripts/install-macos.sh",
     "test:sidebar-ui": "electron scripts/test-sidebar-ui.js",
+    "test:accessibility-ui": "electron scripts/test-sidebar-ui.js --accessibility",
     "mobile:build": "npm --prefix mobile run sync",
     "mobile:apk": "npm --prefix mobile run apk",
     "test:mobile-ui": "npm --prefix mobile run test:ui",
@@ -99,6 +100,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "axe-core": "4.14.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.1"
   },

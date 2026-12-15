@@ -524,7 +524,7 @@ app.on('web-contents-created', (event, contents) => {
     const tick = input.control && !input.alt && !input.meta && input.key === '`';
     const mod = mac && input.meta && input.alt
       && /^(Arrow(Up|Down|Left|Right)|Key[FWE]|Digit[1-9])$/.test(input.code);
-    const palette = cmd && input.shift && !input.alt && input.code === 'KeyK';
+    const palette = cmd && input.shift && !input.alt && (input.code === 'KeyK' || input.code === 'KeyE');
     if (!pane && !tick && !mod && !palette) return;
     event.preventDefault();
     contents.hostWebContents.send('win:key', {

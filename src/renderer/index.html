@@ -21,7 +21,7 @@
         <button id="btn-sidebar" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">⇤</button>
       </div>
       <div id="device-wrap">
-        <button id="btn-device" title="Switch device" aria-label="Switch device">
+        <button id="btn-device" aria-controls="device-menu" aria-expanded="false" title="Switch device" aria-label="Switch device">
           <span class="device-dot"></span><span id="device-name">this machine</span><span class="caret-down">▾</span>
         </button>
         <div id="device-menu" class="hidden"></div>
@@ -105,10 +105,10 @@
           <div class="sidebar-header sub">
             <!-- no title here: the pane's own head already says "files" -->
             <div class="sidebar-actions">
-              <button id="btn-new-file" title="New file">+file</button>
-              <button id="btn-new-folder" title="New folder">+dir</button>
+              <button id="btn-new-file" title="New file" aria-label="New file">+File</button>
+              <button id="btn-new-folder" title="New folder" aria-label="New folder">+Dir</button>
               <button id="btn-upload" title="Upload files to this workspace">Upload</button>
-              <button id="btn-refresh" title="Refresh tree">↻</button>
+              <button id="btn-refresh" aria-label="Refresh files" title="Refresh files">↻</button>
             </div>
           </div>
           <div id="workspace-root" title=""></div>
@@ -116,16 +116,17 @@
                expires on a timer, so this can appear mid-session while other
                spaces are busy, and clicking it opens a connect PANE. -->
           <div id="remote-bar" class="remote-bar hidden"></div>
-          <div id="tree"></div>
+          <div id="tree" role="tree" aria-label="Workspace files" aria-description="Use arrow keys to navigate, Enter to open and Shift+F10 for actions."></div>
           <div id="inbox-note">drops → <b>inbox/&lt;provider&gt;/</b></div>
         </aside>
         <!-- the empty-group state: first run and "new group" share it -->
         <div id="welcome">
-          <h1>TOTE</h1>
-          <div>this group is empty — open a pane to start</div>
+          <h1>Start work in this group</h1>
+          <div>Open a terminal, a web app or a project file.</div>
           <div class="welcome-row">
-            <button id="w-web">＋ web</button>
-            <button id="w-term">＋ term</button>
+            <button id="w-term">New terminal <kbd>Ctrl+`</kbd></button>
+            <button id="w-web">Open web <kbd>⌘Enter</kbd></button>
+            <button id="w-files">Files <kbd>⌘⇧E</kbd></button>
           </div>
         </div>
       </div>
@@ -277,7 +278,11 @@
 
         <section class="sec" data-sec="behavior">
           <h2>Behavior</h2>
-          <p class="lede">Defaults for downloads. Sharing and keep-awake are device settings — see devices.</p>
+          <p class="lede">Local terminal and download preferences. Manage sharing and keep-awake in Devices.</p>
+          <label class="set-row toggle-row">
+            <span class="grow"><span class="name">Read terminal output with a screen reader</span><span class="sub">Expose terminal lines and announce new output, including private text. Applies to this window and new windows.</span></span>
+            <input type="checkbox" class="tgl" id="set-reader" />
+          </label>
           <label class="set-row toggle-row">
             <span class="grow"><span class="name">bridge native-app downloads</span><span class="sub">copy downloads made by native LLM apps (Claude, ChatGPT, Kimi…) from system Downloads into the active space's inbox · originals stay · macOS only</span></span>
             <input type="checkbox" class="tgl" id="set-bridge" />
@@ -413,7 +418,7 @@
     </div>
   </div>
 
-  <div id="context-menu" class="hidden"></div>
+  <div id="context-menu" class="hidden" role="menu" aria-label="Actions"></div>
   <div id="toasts"></div>
 
   <script src="vendor/xterm.js"></script>
@@ -438,6 +443,7 @@
   <script src="../shared/agentHooks.js"></script>
   <script src="sessionSafety.js"></script>
   <script src="documentSafety.js"></script>
+  <script src="keyboard.js"></script>
   <script src="app.js"></script>
   <script src="closeSafety.js"></script>
   <script src="operations.js"></script>

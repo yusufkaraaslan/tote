@@ -83,7 +83,7 @@
     const badge = $('#needs-count');
     badge.textContent = count ? String(count) : data.offline.length ? '!' : '';
     badge.hidden = !badge.textContent;
-    toggle.setAttribute('aria-label','Agent Inbox, ' + data.waiting.length + ' need you, ' + data.review.length +
+    toggle.setAttribute('aria-label','Inbox ' + (badge.textContent || '') + ', ' + data.waiting.length + ' need input, ' + data.review.length +
       ' to review, ' + data.offline.length + ' offline');
     if (!panel.hidden) render();
   }

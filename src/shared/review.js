@@ -153,8 +153,11 @@
         for (const row of set) {
           const el = button('','review-file',()=>select(row,el));
           const icon = {renamed:'R',added:'A',deleted:'D',modified:'M',unmerged:'!',unsupported:'?'};
-          el.append(node('b',row.code,icon[row.code]),node('span','',filename(row)));
-          el.setAttribute('aria-label',row.code + ' · ' + filename(row));
+          const badge = node('b',row.code);
+          badge.dataset.mark = icon[row.code];
+          badge.setAttribute('aria-hidden','true');
+          el.append(badge,node('span','',filename(row)));
+          el.setAttribute('aria-label',filename(row) + ' · ' + row.code);
           if (row === selected) last = el;
           files.append(el);
         }

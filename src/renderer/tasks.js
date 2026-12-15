@@ -46,7 +46,7 @@
     label.hidden = !count;
     label.textContent = count;
     label.classList.toggle('has-due',!!due);
-    $('#btn-tasks').setAttribute('aria-label','Tasks · '+count+' open'+(due ? ' · '+due+' due' : ''));
+    $('#btn-tasks').setAttribute('aria-label','Tasks '+count+' open'+(due ? ' · '+due+' due' : ''));
     const summary = $('#inbox-task-status');
     const checks = data.tasks.filter(t=>t.device.online && ['check','review'].includes(model.stage(t))).length;
     summary.hidden = !count;

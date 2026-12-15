@@ -25,7 +25,7 @@ dialog.task-board { width:min(1110px,94vw); max-width:none; height:min(880px,91v
 .task-board textarea { resize:vertical; line-height:1.55; }
 .task-board :is(h2,h3,h4,p,pre) { margin:0; }
 .task-board :is(h2,h3) { font-size:24px; font-weight:580; letter-spacing:-.5px; line-height:1.25; }
-.task-board h4 { color:var(--task-muted); font:570 13px/1.5 system-ui,sans-serif; }
+.task-board h4, .task-board .task-list h3 { letter-spacing:normal; color:var(--task-muted); font:570 13px/1.5 system-ui,sans-serif; }
 .task-board p { line-height:1.55; }
 .task-board .task-muted,.task-board .task-storage,.task-board small { color:var(--task-muted); font-size:13px; }
 .task-board :is(.task-header,.task-actions,.task-meta,.task-filters) { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -43,7 +43,7 @@ dialog.task-board { width:min(1110px,94vw); max-width:none; height:min(880px,91v
 .task-filters button { border-color:transparent; background:none; color:var(--task-muted); min-height:32px; padding:5px 12px; }
 .task-filters button[aria-pressed=true] { border-color:#444837; color:var(--task-text); background:#23251f; }
 .task-list { flex:1; overflow:auto; scrollbar-gutter:stable; padding-bottom:18px; }
-.task-list :is(h4,p) { margin:15px 8px 5px; }
+.task-list :is(h3,p) { margin:15px 8px 5px; }
 .task-board .task-row { display:flex; flex-direction:column; gap:2px; width:100%; margin:4px 0; padding:10px 12px; text-align:left; background:none; border-color:transparent; }
 .task-board .task-row[aria-current=true] { border-color:#655439; background:#27231b; }
 .task-row > * { width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

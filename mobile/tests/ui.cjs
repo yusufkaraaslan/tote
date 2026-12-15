@@ -333,6 +333,7 @@ app.whenReady().then(async()=>{
   await run("window.confirm=()=>true;testState.killFail=true;document.querySelector('#close-terminal-menu').click();document.querySelector('#phone-close-stop').click()");
   await until("document.querySelector('#notice').textContent.includes('Could not confirm') && !document.querySelector('#close-terminal').disabled");
   assert.equal(await run("document.querySelector('#draft').value"),'Follow my session','failure keeps draft and selection');
+  await until("document.querySelector('#notice').getBoundingClientRect().bottom<=document.querySelector('#composer').getBoundingClientRect().top");
   const closingId = await run("testCalls.filter(c=>c.m==='pty:spawn').at(-1).a[0].sid");
   await run("testState.killFail=false;testState.holdKill=true;document.querySelector('#close-terminal').click();document.querySelector('#close-terminal').click();document.querySelector('#phone-close-stop').click()");
   await until("!!testState.completeKill");

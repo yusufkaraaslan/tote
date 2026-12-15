@@ -59,14 +59,28 @@ export function createPhoneChrome({key, onInput}) {
     editor.close();
     $('composer').requestSubmit();
   };
-  function render({title, group, workspace, computer, kind, observing, ready, access}) {
-    const label = [title,workspace,group,computer].filter(Boolean).join(' · ');
+  // Notices belong above the actual input area, including a tall draft and
+  // the optional key row. The Android keyboard changes this geometry live.
+  const notice = $('notice');
+  new ResizeObserver(() => {
+    const stage = $('stage').getBoundingClientRect();
+    notice.style.bottom = stage.height ? Math.max(8, innerHeight - stage.bottom + 6)+'px' : '';
+  }).observe($('stage'));
+
+  function render({title, group, workspace, computer, kind, observing, ready, access, attention, request}) {
+    const label = [title,workspace,group !== title && group,computer].filter(Boolean).join(' · ');
     const terminal = kind === 'term';
     $('workspace').dataset.kind = kind || '';
     $('workspace').dataset.observing = String(observing);
-    $('context').setAttribute('aria-label', [label,access,'Open navigation'].filter(Boolean).join('. '));
+    const pending = terminal && !observing && attention;
+    const state = pending ? (attention.sentAt ? 'Awaiting agent' : request) : terminal ? access?.split(' · ')[0] : '';
+    $('workspace').toggleAttribute('data-request', !!pending);
+    if ($('session-heading').textContent !== label) $('session-heading').textContent = label || 'Workspace';
+    $('context').setAttribute('aria-description', [group !== title && group,access,pending && request,'Open navigation'].filter(Boolean).join('. '));
     $('space-label').textContent = terminal ? [title,workspace].filter(Boolean).join(' · ') : workspace;
-    $('device-label').textContent = [terminal ? access?.split(' · ')[0] : '', computer, terminal ? group : ''].filter(Boolean).join(' · ');
+    const detail = [state,computer].filter(Boolean).join(' · ');
+    if ($('device-label').textContent !== detail) $('device-label').textContent = detail;
+    $('send').setAttribute('aria-label', 'Send to ' + label);
     $('quick-files').disabled = !ready;
     $('quick-files').hidden = kind === 'files';
     $('more').classList.toggle('has-notice', !$('version-notice').hidden);

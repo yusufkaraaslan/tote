@@ -189,7 +189,7 @@
       const labels = {check:'Needs attention',review:'Review',queue:'Ready to start',active:'In progress',later:'Planned',closed:'Closed'};
       for (const task of visible) {
         const section = model.stage(task);
-        if (section!==group) list.append(el('h4','',labels[group=section]));
+        if (section!==group) list.append(el('h3','',labels[group=section]));
         const row = button('','task-row',async()=>{if(await leave()) await inspect(task);});
         row.dataset.taskId = task.id;
         row.dataset.stage = section;

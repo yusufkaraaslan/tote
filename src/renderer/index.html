@@ -28,11 +28,11 @@
       </div>
       <button id="btn-inbox" aria-label="Agent Inbox" title="Agent Inbox" aria-controls="agent-inbox" aria-expanded="false">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 7 5h10l4 8v6H3zM3 13h5l1.5 2h5l1.5-2h5"/></svg>
-        <span class="nav-label">Inbox</span><span id="needs-count" hidden></span>
+        <span class="nav-label">Inbox</span> <span id="needs-count" hidden></span>
       </button>
       <button id="btn-tasks" aria-haspopup="dialog" aria-label="Tasks" title="Tasks and workflows">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3 5l1.5 1.5L7 3M3 11l1.5 1.5L7 9M4 18h1"/></svg>
-        <span class="nav-label">Tasks</span><span id="task-count" hidden></span>
+        <span class="nav-label">Tasks</span> <span id="task-count" hidden></span>
       </button>
       <div class="spaces-heading"><span class="nav-label">Spaces</span><button id="btn-add-ws" class="plus" title="Add project workspace" aria-label="Add project workspace">+</button></div>
       <nav id="ws-tabs" aria-label="Spaces"></nav>
@@ -57,7 +57,7 @@
         </div>
       </div>
       <div class="sidebar-create">
-        <button id="btn-add-temp" aria-label="New temporary space" title="New temporary space"><span class="ico">◌</span><span class="nav-label">New temp space</span></button>
+        <button id="btn-add-temp" aria-label="New temp space" title="New temporary space"><span class="ico">◌</span><span class="nav-label">New temp space</span></button>
         <button id="btn-add-remote" aria-label="New remote space" title="New remote space over SSH"><span class="ico">⇄</span><span class="nav-label">New remote space</span></button>
       </div>
       <div class="ws-right">
@@ -65,9 +65,9 @@
         <span id="clock"></span>
       </div>
     </aside>
-    <header id="workspace-context"><span id="context-space"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="recovery-alert" hidden></button><button id="btn-search" aria-haspopup="dialog">Search</button><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
+    <header id="workspace-context"><span id="context-space" role="heading" aria-level="1"></span><span class="context-sep">/</span><span id="context-group"></span><button id="hidden-sessions" hidden></button><span id="context-device">this machine</span><button id="recovery-alert" hidden></button><button id="btn-search" aria-haspopup="dialog">Search</button><button id="btn-changes" title="Review saved workspace changes">Changes</button></header>
 
-    <div id="main">
+    <div id="main" role="main" aria-label="Workspace">
       <section id="agent-inbox" hidden aria-labelledby="inbox-title">
         <div class="ops-content">
           <header class="ops-heading">
@@ -133,7 +133,7 @@
     </div>
 
     <!-- keyline: static key-hint strip (terminal-native chrome) -->
-    <div id="keyline">
+    <div id="keyline" role="contentinfo" aria-label="Keyboard shortcuts">
       <span><b>⌘⏎</b> web</span>
       <span><b>ctrl+`</b> term</span>
       <span><b>⌘1-9</b> pane</span>
@@ -419,7 +419,7 @@
   </div>
 
   <div id="context-menu" class="hidden" role="menu" aria-label="Actions"></div>
-  <div id="toasts"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
 
   <script src="vendor/xterm.js"></script>
   <script src="vendor/addon-fit.js"></script>

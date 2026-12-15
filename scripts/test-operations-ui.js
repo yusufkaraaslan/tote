@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('tote',api);
 `);
 const writes = [], resizes = [], spawns = [], errors = [], notices = [];
 let preferences = {setupDone:true,notifyAgents:true};
-let win, selected = '', remoteUp = true, server, phone;
+let win, selected = '', remoteUp = true, server, primary, phone;
 const remote = {key:'studio',name:'Studio PC',address:'fixture',port:1};
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
@@ -102,9 +102,10 @@ ipcMain.handle('fixture',(_e,name,args) => {
 const run = source => win.webContents.executeJavaScript(source,true);
 async function until(expr) {
   for (let i=0;i<180;i++) { if (await run(expr)) return; await sleep(40); }
-  throw Error('Timed out — ' + expr + ' ' + JSON.stringify(errors) + ' ' + await run("document.getElementById('toasts').textContent"));
+  throw Error('Timed out — ' + expr + ' ' + JSON.stringify(errors) + ' ' + await run("document.getElementById('toasts').textContent + ' · ' + (document.querySelector('.finder[open] .find-status,.change-review[open] .review-summary,.task-board[open] .task-alert')?.textContent || '')"));
 }
 async function capture(name) {
+  await require('./audit-operations-ui')(run,name);
   if (!process.env.TOTE_UI_EVIDENCE) return;
   win.showInactive();
   await sleep(340);
@@ -114,6 +115,10 @@ async function test() {
   const {DeviceClient} = await import('../mobile/src/client.js');
   server = new DeviceServer({host:peer, device:'Studio PC', tote:require('../release.json').version,authorize:()=>({ok:true})});
   await server.start({bind:'127.0.0.1',port:0});
+  primary = new DeviceServer({host:local, device:'Laptop', tote:require('../release.json').version,authorize:()=>({ok:true})});
+  await primary.start({bind:'127.0.0.1',port:0});
+  await new Promise(resolve=>peer.sessions.map.get('same').mirror.write(
+    'Save migration\r\n\r\nVersion 3 uses the new file format.\r\nShould we keep support for older saves?\r\n\r\n> ',resolve));
   for (const inbox of [false,true]) {
     const probe = new DeviceClient({socketFactory:(_,port) => new (require('ws'))('ws://127.0.0.1:'+port),role:'probe',inbox});
     const hello = await probe.connect('127.0.0.1',server.wss.address().port);
@@ -150,36 +155,42 @@ async function test() {
   await run("document.querySelector('.finder[open] .find-close').click()");
   await key('KeyK','K',keys);
   await typeSearch('research');
-  await until("document.querySelector('.find-result[aria-selected=true]')?.textContent.includes('Website')");
+  await until("document.querySelector('.finder[open] .find-result[aria-selected=true]')?.textContent.includes('Website')");
   await key('ArrowDown','ArrowDown'); await key('ArrowUp','ArrowUp');
   await key('Enter','Enter');
   await until("state.deviceKey==='' && tiles().id==='group0' && !document.querySelector('.finder[open]')");
   await run("document.querySelector('#btn-search').click()");
   await typeSearch('migration');
   await key('Enter','Enter');
-  await until("state.deviceKey==='studio' && tiles().id==='group1'");
-  await run("document.querySelector('#btn-search').click();document.querySelectorAll('.find-tabs button')[1].click();document.querySelector('.find-option input').click()");
+  await until("state.deviceKey==='studio' && state.sliceLoaded && tiles().id==='group1' && !document.querySelector('.finder[open]')");
+  await run("document.querySelector('#btn-search').click();document.querySelectorAll('.finder[open] .find-tabs button')[1].click();document.querySelector('.finder[open] .find-option input').click()");
   await typeSearch('migrate(save)');
-  await until("document.querySelector('.find-result')?.textContent.includes('migration.js') && document.querySelector('.find-result')?.textContent.includes('Line 2')");
+  await until("document.querySelector('.finder[open] .find-result')?.textContent.includes('migration.js') && document.querySelector('.finder[open] .find-result')?.textContent.includes('Line 2')");
   await capture('search');
   await key('Enter','Enter');
   await until("document.querySelector('.doc-src')?.selectionStart>0");
   assert.match(await run("(()=>{const f=document.querySelector('.doc-src');return f.value.slice(f.selectionStart,f.selectionEnd)})()"),/return migrate/);
   await run("AgentCenter.reveal(AgentCenter.data.waiting[0])");
   assert.equal(resizes.length,0);
+  const input = await require('../mobile/tests/connected.cjs').answerFromPhone({
+    folder:path.join(scratch,'phone'), primary, studio:server,
+  });
+  assert.deepEqual(writes,[['studio',peer.sessions.map.get('same').ptyId,'Support old saves.\r']]);
+  assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   phone = await connect();
-  let snapshot = await phone.call('ops:snapshot');
+  const snapshot = await phone.call('ops:snapshot');
   assert.equal(snapshot.sessions.filter(s=>s.attention).length,1);
   const {id,wsId,runId,attention} = snapshot.sessions.find(s=>s.attention);
-  const input = {id,wsId,runId,attentionId:attention.id,inputId:'phone_answer_1',data:'Support old saves.\r'};
-  await phone.call('pty:attach',[id]);
-  assert((await phone.call('pty:submit',[input])).accepted);
-  phone.close();
-  phone = await connect();
+  assert.deepEqual([input.id,input.wsId,input.runId,input.attentionId],[id,wsId,runId,attention.id]);
+  assert(attention.sentAt);
   await phone.call('pty:attach',[id]);
   await assert.rejects(phone.call('pty:submit',[input]),/already submitted/);
   await run("AgentCenter.open();AgentCenter.refresh()");
   assert(await run("document.querySelector('.ops-state').textContent.includes('Awaiting confirmation')"));
+  await run("document.querySelector('.open-agent').click()");
+  await until("state.deviceKey==='studio' && tiles().id==='group1' && tiles().focus==='leaf1' && document.querySelector('#agent-inbox').hidden");
+  assert.equal(writes.length,1);
+  await run("AgentCenter.open()");
   Signals.observe(target,'working');
   await run("AgentCenter.refresh()");
   assert(await run("document.querySelector('#needs-count').hidden"));
@@ -201,12 +212,13 @@ async function test() {
   await run("AgentCenter.fresh()");
   assert.equal(notices.length,1,'unmuting does not announce an old request');
   await run("document.querySelector('.ops-changes').click()");
-  await until("document.querySelectorAll('.review-file').length===2");
-  assert.equal(await run("document.querySelectorAll('.patch-line').length"),0);
-  await run("document.querySelector('.review-file').click()");
-  await until("document.querySelector('.patch-line.insert code')?.textContent.includes('migrate(save)')");
+  await until("document.querySelectorAll('.change-review[open] .review-file').length===2");
+  assert.equal(await run("document.querySelectorAll('.change-review[open] .patch-line').length"),0);
+  await run("document.querySelector('.change-review[open] .review-file').click()");
+  await until("document.querySelector('.change-review[open] .patch-line.insert code')?.textContent.includes('migrate(save)')");
   await capture('changes');
-  await run("document.querySelector('.review-close').click()");
+  await run("document.querySelector('.change-review[open] .review-close').click()");
+  await until("!document.querySelector('.change-review')");
   await run("document.querySelector('.ops-done:not(.ops-changes)').click()");
   await until("document.getElementById('needs-count').hidden");
   const clicked = selector => run("document.querySelector("+JSON.stringify(selector)+").click()");
@@ -214,12 +226,12 @@ async function test() {
   const taskView = view=>until("document.querySelector('.task-board[open]')?.dataset.view==="+JSON.stringify(view)+" && !document.querySelector('.task-board[aria-busy]')");
   await new Promise(resolve=>peer.sessions.map.get('same').mirror.write('\x1b[?2004h',resolve));
   await run('AgentCenter.close();document.querySelector("#btn-changes").click()');
-  await until("document.querySelector('.review-file')");
-  await clicked('.review-file');
-  await until("document.querySelector('.patch-line.insert code')");
-  await run("(()=>{const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('.patch-line.insert code'));s.removeAllRanges();s.addRange(r);})()");
-  await until("!document.querySelector('.review-use').disabled");
-  await clicked('.review-use');
+  await until("document.querySelector('.change-review[open] .review-file')");
+  await clicked('.change-review[open] .review-file');
+  await until("document.querySelector('.change-review[open] .patch-line.insert code')");
+  await run("(()=>{const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('.change-review[open] .patch-line.insert code'));s.removeAllRanges();s.addRange(r);})()");
+  await until("!document.querySelector('.change-review[open] .review-use').disabled");
+  await clicked('.change-review[open] .review-use');
   await taskView('edit');
   assert.match(await run("document.querySelector('.task-context').value"),/migration.js.*\n.*migrate\(save\)/);
   await field('input.task-title','Check older saves');
@@ -308,15 +320,15 @@ async function test() {
   assert.equal(spawns.length,5); assert.equal(resizes.length,0);
   await run('Promise.all([...layoutSyncs.values()].map(sync=>sync.flush()))');
   assert.deepEqual(errors,[]);
-  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, private notification, review, scoped search, confirmed tasks, workflow, handoff and offline status.');
+  console.log('Agent Inbox passed — five sessions, two hosts, matching IDs, one phone reply and replay, preserved follow-up, accessibility checks, private notification, review, scoped search, confirmed tasks, workflow, handoff and offline status.');
 }
 app.whenReady().then(test).then(()=>finish(0),e=>{console.error(e);finish(1);});
 function finish(code) {
   if (win && !win.isDestroyed()) win.destroy();
   phone?.close();
-  server?.stop();
+  server?.stop(); primary?.stop();
   local.sessions.killWhere(()=>true); peer.sessions.killWhere(()=>true);
-  fs.rmSync(scratch,{force:true,recursive:true});
+  fs.rmSync(scratch,{force:true,recursive:true,maxRetries:5,retryDelay:100});
   app.exit(code);
 }
-setTimeout(()=>finish(1),50000).unref();
+setTimeout(()=>finish(1),90000).unref();

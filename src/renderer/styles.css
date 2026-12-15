@@ -120,6 +120,7 @@ code {
 }
 .ws-tab:hover { background: #1c1c19; color: var(--fg); }
 .ws-tab.active { background: var(--accent-bg); color: var(--accent); border-left-color: var(--accent); }
+.ws-icon::before { content:attr(data-mark); }
 .ws-icon { width: 20px; text-align: center; flex-shrink: 0; }
 .ws-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ws-bar button.plus { min-width:28px; min-height:28px; flex-shrink: 0; font-size: 12px; font-weight: 400; }

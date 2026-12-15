@@ -85,7 +85,7 @@ function renderWorkspaceSwitcher() {
     const icon = document.createElement('span');
     icon.className = 'ws-icon';
     icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = w.temp ? '◌' : isRemote(w) ? '⇄' : w.id === 'global' ? '◎' : w.name.slice(0, 1).toUpperCase();
+    icon.dataset.mark = w.temp ? '◌' : isRemote(w) ? '⇄' : w.id === 'global' ? '◎' : w.name.slice(0, 1).toUpperCase();
     const name = document.createElement('span');
     name.className = 'ws-name';
     name.textContent = w.name;
@@ -1970,6 +1970,7 @@ function renderDeviceChip() {
   const d = state.device;
   $('#device-name').textContent = d ? d.name : 'this machine';
   $('#context-device').textContent = d ? d.name : 'this machine';
+  $('#btn-device').setAttribute('aria-label', $('#device-name').textContent + ' · Switch device');
   $('#btn-device').title = d
     ? 'This window shows ' + d.name + "'s Tote — click to switch"
     : "This window shows this machine's Tote — click for your other devices";
@@ -3279,8 +3280,8 @@ function renderGroupBar() {
     const number = document.createElement('span');
     number.className = 'group-number';
     number.textContent = index + 1;
-    chip.append(name, number);
-    chip.setAttribute('aria-label', g.name);
+    chip.append(name, ' ', number);
+    chip.setAttribute('aria-label', g.name + ' ' + (index + 1));
     chip.setAttribute('aria-pressed', String(g.id === V.activeGroup));
     chip.dataset.group = g.id;
     const count = T.leaves(g.tree).length;

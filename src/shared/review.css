@@ -27,6 +27,7 @@ dialog.change-review {
 .change-review .review-paths h3 { margin:17px 6px 5px; color:var(--muted); font:500 12px/1.6 system-ui,sans-serif; }
 .change-review .review-file { display:grid; grid-template-columns:18px minmax(0,1fr); width:100%; gap:6px; text-align:left; padding:7px;
   border:0; background:none; overflow-wrap:anywhere; font:12px/1.6 monospace; }
+.change-review .review-file b::before { content:attr(data-mark); }
 .change-review .review-file span { unicode-bidi:plaintext; }
 .change-review :is(.review-file .added,.plus) { color:#9ddcad; }
 .change-review :is(.review-file .deleted,.minus) { color:#efa193; }

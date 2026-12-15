@@ -163,7 +163,13 @@ $('scan').onclick = findComputers;
 $('open-tailscale').onclick = () => Discovery.openTailscale().catch(e => notify(e.message));
 const selectionKey = () => JSON.stringify([selectedDevice?.id, wsId]);
 const inputKey = () => draftKey(selectedDevice?.id, wsId, pane?.ref || pane?.id);
-function notify(message) { diagnosticLog.add('terminal', message); $('notice').textContent = message; $('notice').hidden = false; clearTimeout(messageTimer); messageTimer = setTimeout(() => $('notice').hidden = true, 6500); }
+function notify(message) {
+  diagnosticLog.add('terminal', message);
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => $('notice').hidden = true, 6500);
+}
 function banner(message) { $('connection-banner').textContent = message; $('connection-banner').hidden = !message; }
 const recovery = createRecovery(Drafts, {notice:notify, changed:renderDraftCount});
 function rememberDraft() {
@@ -412,6 +418,7 @@ const navigation = createNavigation({
 function renderNavigation() {
   chrome.render({title:pane?.title, group:group?.name, workspace:spaces.find(w => w.id === wsId)?.name || 'Connecting…',
     computer:selectedDevice?.name, kind:pane?.kind, observing:inputBlocked(), ready:ready && !busy,
+    attention:pane?.session?.attention, request:$('request-status').textContent,
     access:$('terminal-access').hidden ? '' : $('terminal-access').textContent});
   if (restricted) $('quick-files').hidden = true;
   $('pane-label').textContent = pane?.title || 'No terminal selected';
@@ -667,7 +674,12 @@ async function writeInput(data, composed = false) {
     const result = await c.call('pty:submit', [{id:attached, data, wsId, runId:s.runId, inputId, attentionId:s.attention?.id ?? null}]);
     if (!result?.accepted || inputId !== result.inputId) throw Error('Host did not confirm delivery.');
     if (c === client) {
-      if (s.attention) notify('Input sent. The request stays until the agent confirms or you acknowledge it.');
+      if (s.attention && pane?.session?.runId === s.runId && pane.session.attention?.id === s.attention.id) {
+        // A receipt says only that the input reached the host. Keep the item
+        // visible while refreshing, even when the fresh snapshot is delayed.
+        pane.session.attention.sentAt = Date.now();
+        controls();
+      }
       refresh().catch(e => notify(e.message));
     }
   } else await c.call('pty:write', [{ id:attached, data, runId:s.runId }]);

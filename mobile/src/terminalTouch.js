@@ -1,7 +1,41 @@
+import TermReports from '../../src/renderer/termreports.js';
+
 // The grid has two viewports. The browser pans the part of the screen that
 // doesn't fit on the phone. Earlier terminal rows live in xterm's scrollback.
-export function attachTerminalTouch(scroller, term, paneEpoch, canSend) {
-  let gesture;
+export function attachTerminalTouch(scroller, term, {paneEpoch, canSend, focusDraft, sendWheel}) {
+  // The grid is an output surface. Never pass xterm keyboard, IME, paste or
+  // mouse clicks through to the host. disableStdin would also disable the
+  // wheel reports needed to scroll a full-screen program.
+  term.textarea.disabled = true;
+  term.textarea.tabIndex = -1;
+  term.attachCustomKeyEventHandler(() => false);
+  let gesture, wheel = false;
+  term.onData(data => {
+    if (wheel && !TermReports.isTermReport(data) && /^\x1b\[<6[45];\d+;\d+M$/.test(data)) sendWheel(data);
+  });
+  term.onBinary(data => {
+    // Legacy wheel reports have single-byte coordinates. Keep them ASCII
+    // because the host receives a text frame.
+    if (wheel && data.length === 6 && data.startsWith('\x1b[M') && [96,97].includes(data.charCodeAt(3))) {
+      const coords = String.fromCharCode(Math.min(127,data.charCodeAt(4)), Math.min(127,data.charCodeAt(5)));
+      sendWheel(data.slice(0,4) + coords);
+    }
+  });
+
+  // Click handles both a tap and an accessibility activation. Keep text
+  // selection, long presses, and gestures spanning a pane change local.
+  let press;
+  scroller.addEventListener('pointerdown', event => {
+    press = {epoch:paneEpoch(), at:event.timeStamp, x:event.clientX, y:event.clientY};
+  });
+  scroller.addEventListener('pointercancel', () => { press = null; });
+  scroller.addEventListener('click', event => {
+    if (event.detail && (!press || press.epoch !== paneEpoch() || event.timeStamp - press.at > 500 ||
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10)) return;
+    if (!canSend() || !window.getSelection()?.isCollapsed ||
+        (!scroller.classList.contains('reading') && term.hasSelection())) return;
+    focusDraft();
+  });
   scroller.addEventListener('touchstart', event => {
     const touch = event.touches[0];
     gesture = event.touches.length === 1 ? {
@@ -47,10 +81,13 @@ export function attachTerminalTouch(scroller, term, paneEpoch, canSend) {
     if (appScroll) {
       // Wrapped text has different line breaks. Target the middle of the
       // program's screen there, and the touched cell in the original grid.
-      screen.dispatchEvent(new WheelEvent('wheel', {bubbles:true,cancelable:true,
-        deltaMode:WheelEvent.DOM_DELTA_LINE, deltaY:lines,
-        clientX:gesture.wrapped ? rect.left + rect.width / 2 : touch.clientX,
-        clientY:gesture.wrapped ? rect.top + rect.height / 2 : touch.clientY}));
+      wheel = true;
+      try {
+        screen.dispatchEvent(new WheelEvent('wheel', {bubbles:true,cancelable:true,
+          deltaMode:WheelEvent.DOM_DELTA_LINE, deltaY:lines,
+          clientX:gesture.wrapped ? rect.left + rect.width / 2 : touch.clientX,
+          clientY:gesture.wrapped ? rect.top + rect.height / 2 : touch.clientY}));
+      } finally { wheel = false; }
     } else if (!gesture.wrapped) {
       const rows = Math.max(-buffer.viewportY, Math.min(lines, buffer.baseY - buffer.viewportY));
       if (rows) term.scrollLines(rows);

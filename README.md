@@ -369,6 +369,10 @@ pane to complete it. This SSH flow is separate from opening a shared Tote device
 The Android app connects to a desktop host; your files and agent processes stay on
 that computer. Start with [the connection steps above](#3-connect-android).
 
+Open **⋮** to browse **Work**, **Terminal** and **Phone** or search for a tool.
+When Codex prompts you to answer with Alt ↑, tap **Keys → Alt ↑** beside
+the message box. See the [Android workspace guide](mobile/README.md#workspace-tools).
+
 | Capability | Behavior |
 |---|---|
 | Inbox | Find a waiting session across reachable computers. Check offline status and filter by name. |
@@ -378,7 +382,7 @@ that computer. Start with [the connection steps above](#3-connect-android).
 | Live terminals | Screen/scrollback replay, live output, input, reconnect and foreground resume |
 | Phone reading | Wraps parsed terminal output to the phone width with terminal colors and styles; **Wrap text** switches to the original grid |
 | Terminal size | Preserves host dimensions on attach; **Resize terminal** explicitly changes the shared PTY for all viewers |
-| Input | Multiline composer, separate Send, Esc, Tab, arrows, Enter and Ctrl+C |
+| Input | Tap the console to type in the message box. Tap **Send** to submit a draft. **Keys** opens arrows, Shift+arrows, Alt ↑/↓, Esc, Tab, Enter and Ctrl+C. |
 | Voice | Microphone → record → Stop → editable transcription; sending is a separate action |
 | Drafts | In memory by default with optional encrypted, manual recovery for up to 24 hours. Reconnect never retries input. |
 | New terminals | Start a host CLI profile; sessions appear under **Other terminals** until arranged on desktop |
@@ -574,7 +578,7 @@ recovery](docs/device-transport.md) for compatibility, limits and test coverage.
 
 ### Connection and terminal diagnostics
 
-Open **Settings → Diagnostics** on desktop, or **⋮ → Diagnostics** in an Android workspace. Android also offers Diagnostics on the Computers screen, before connecting.
+Open **Settings → Diagnostics** on desktop, or **⋮ → Phone → Diagnostics** in an Android workspace. Android also offers Diagnostics on the Computers screen, before connecting.
 
 The panel shows viewer/host versions, connection state, Tailscale availability, sharing failures, recent categorized errors, and each terminal's host grid, local viewport and sizing controller. This helps distinguish a narrow phone viewport from a shared PTY resize. A disconnected device can show the last collected host snapshot, explicitly marked **cached**; older hosts show **unsupported**, with local sizing still available.
 

@@ -3,7 +3,7 @@ const updateVersion = `${Number(version.split('.')[0])+1}.0.0`;
 const calls = window.testCalls = [];
 const state = window.testState = {ws:'work',activeSocket:null,speech:null,keyboards:0};
 const tasks=[];
-const sessions=[{id:'s1',runId:'run-s1',kind:'agent',confirmedInput:true,attention:{id:'question-a',kind:'reply'},accessControl:true,wsId:'work',title:'Codex',alive:true,cols:100,rows:83},{id:'s2',wsId:'work',title:'Claude',alive:true,cols:80,rows:24}];
+const sessions=[{id:'s1',runId:'run-s1',kind:'agent',profileId:'codex',profileTitle:'Codex CLI',confirmedInput:true,attention:{id:'question-a',kind:'reply'},accessControl:true,wsId:'work',title:'Codex',alive:true,cols:100,rows:83},{id:'s2',wsId:'work',title:'Claude',alive:true,cols:80,rows:24}];
 const views={work:{activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'s1'}},{id:'review',name:'Review',tree:{type:'leaf',kind:'term',id:'l2',ref:'s2'}}]}};
 views.second={activeGroup:'build',groups:[{id:'build',name:'Build',tree:{type:'leaf',kind:'term',id:'l1',ref:'previous-server-session'}}]};
 window.emitOutput=(id,data,grid={})=>state.activeSocket?.onmessage({data:JSON.stringify({t:'ev',e:'pty:data',p:{id,data,...grid}})});

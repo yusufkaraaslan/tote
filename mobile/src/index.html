@@ -23,10 +23,49 @@
   <button id="upload-root" aria-haspopup="dialog" aria-label="Upload files">Upload</button>
 </div></div><dialog id="workspace-tools" class="sheet" aria-labelledby="tools-title" hidden>
   <div class="sheet-head"><h2 id="tools-title">Workspace tools</h2><button class="icon" id="close-tools" aria-label="Close tools">×</button></div>
-  <p id="tools-detail" class="muted"></p>
-  <p id="request-status" hidden></p>
+  <div id="tool-context">
+    <p id="tools-detail" class="muted"></p>
+    <p id="request-status" hidden></p>
+  </div>
   <div id="version-notice" role="status" hidden></div>
-  <div class="tool-grid"><button id="open-inbox">Inbox</button><button id="tasks">Tasks</button><button id="sessions">Sessions</button><button id="find">Search</button><button id="changes">Changes</button><button id="name-session" hidden>Name session</button><button id="request-action" hidden>Mark for review</button><button id="refresh">Refresh</button><button id="open-drafts">Drafts</button><button id="open-alerts">Notifications</button><button id="open-diagnostics">Diagnostics</button><button id="open-updates">Updates</button><button id="files">Files</button><button id="new-terminal">New terminal</button><button id="open-web">Open web</button><button id="reading-mode" aria-pressed="true">Wrap text</button><button id="take-control" hidden>Take control</button><button id="observe" hidden>View read-only</button><button id="fit">Resize terminal</button><button id="hide-terminal" hidden>Hide on phone</button><button id="show-hidden" hidden>Hidden terminals</button><button id="close-terminal-menu" hidden disabled>Stop terminal…</button></div></dialog><div id="file-progress" hidden><span role="status"></span><button id="cancel-transfer">Cancel</button></div><div id="stage"><div id="terminal-scroll" class="reading"><div id="terminal"></div><pre id="terminal-text" role="region" aria-label="Terminal output" tabindex="0"></pre></div><button id="jump-latest" hidden>Latest ↓</button><div id="empty" hidden></div>
+  <div id="tool-search">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+    <input id="tool-query" type="search" aria-label="Find a tool" placeholder="Find a tool" autocomplete="off" spellcheck="false" maxlength="60">
+    <button class="icon" id="clear-tool-query" aria-label="Clear tool search" hidden>×</button>
+  </div>
+  <div id="tool-sections" role="group" aria-label="Tool categories">
+    <button data-section="work" aria-pressed="true">Work</button>
+    <button data-section="terminal" aria-pressed="false">Terminal</button>
+    <button data-section="phone" aria-pressed="false">Phone</button>
+  </div>
+  <div id="tool-actions">
+    <p id="tool-access" class="muted" hidden></p>
+    <button data-tool="work" id="open-inbox" data-terms="requests computers home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l1.5 3h5l1.5-3h5"/></svg>Inbox</button>
+    <button data-tool="work" id="tasks" data-terms="workflow board"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 6 2 2 4-4m-6 9 2 2 4-4m3-5h9m-9 7h9m-9 6h9"/></svg>Tasks</button>
+    <button data-tool="work" id="sessions" data-terms="agents resume history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v12H8l-5 4zM7 8h10M7 12h6"/></svg>Sessions</button>
+    <button data-tool="work" id="find" data-terms="find text"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>Search</button>
+    <button data-tool="work" id="files" data-terms="folders upload download"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h7l2 2h9v12H3zM3 10h18"/></svg>Files</button>
+    <button data-tool="work" id="changes" data-terms="diff git review"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 7v10m0-3c6 0 12 0 12-7"/><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/></svg>Changes</button>
+    <button data-tool="work" id="open-web" data-terms="browser tab provider"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Open web</button>
+    <button data-tool="work" id="refresh" data-terms="reload sync"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 4v6h-6m6 0a8 8 0 1 0-.5 6"/></svg>Refresh</button>
+    <button data-tool="terminal" id="new-terminal" data-terms="start agent shell console"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>New terminal</button>
+    <button data-tool="terminal" id="open-keys" data-terms="keyboard shortcut shift alt up down left right codex answer question tab esc enter ctrl" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></svg><span>Keys &amp; arrows<small id="codex-keys" hidden>Alt ↑ to answer</small></span></button>
+    <button data-tool="terminal" id="name-session" data-terms="rename title" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 15 12-12 5 5-12 12-6 1zM13 6l5 5"/></svg>Name session</button>
+    <button data-tool="terminal" id="reading-mode" data-terms="wrap fit grid width" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18M3 10h14a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M3 16h5"/></svg><span>Wrap text</span></button>
+    <button data-tool="terminal" id="fit" data-terms="size dimensions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>Resize terminal</button>
+    <button data-tool="terminal" id="take-control" data-terms="edit input" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 3 16 8-7 2-2 7zM14 14l6 6"/></svg><span>Take control</span></button>
+    <button data-tool="terminal" id="observe" data-terms="observe pause input" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/></svg>View read-only</button>
+    <button data-tool="terminal" id="request-action" data-terms="reminder attention" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4q4-2 7 0t7 0v10q-4 2-7 0t-7 0"/></svg><span>Mark for review</span></button>
+    <button data-tool="terminal" id="hide-terminal" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3l18 18M10 5q7-1 12 7l-3 4m-3 2Q8 22 2 12l4-5m4 3a3 3 0 0 0 4 4"/></svg>Hide on phone</button>
+    <button data-tool="terminal" id="show-hidden" data-terms="unhide reopen" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v5H3zm2 5v11h14V9M10 13h4"/></svg><span>Hidden terminals</span></button>
+    <button data-tool="terminal" id="close-terminal-menu" data-terms="stop end" hidden disabled><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>Close terminal…</button>
+    <button data-tool="phone" id="open-drafts" data-terms="recover unsent messages"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM9 11h6m-6 4h4"/></svg><span>Drafts</span></button>
+    <button data-tool="phone" id="open-alerts" data-terms="alerts mute"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 2 4 0"/></svg>Notifications</button>
+    <button data-tool="phone" id="open-updates" data-terms="install download version"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Updates</button>
+    <button data-tool="phone" id="open-diagnostics" data-terms="report export problems"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Diagnostics</button>
+    <p id="no-tools" class="muted" role="status" hidden>No matching tools. Try another word.</p>
+  </div>
+</dialog><div id="file-progress" hidden><span role="status"></span><button id="cancel-transfer">Cancel</button></div><div id="stage"><div id="terminal-scroll" class="reading"><div id="terminal"></div><pre id="terminal-text" role="region" aria-label="Terminal output" tabindex="0"></pre></div><button id="jump-latest" hidden>Latest ↓</button><div id="empty" hidden></div>
 <section id="file-view" aria-label="Workspace files" hidden>
   <div id="file-content">
     <div id="file-preview" hidden></div>
@@ -39,16 +78,19 @@
 <nav id="keys" hidden aria-label="Terminal keys">
   <button data-key="esc">Esc</button>
   <button data-key="tab">Tab</button>
+  <button data-key="left" aria-label="Left">←</button>
   <button data-key="up" aria-label="Up">↑</button>
   <button data-key="down" aria-label="Down">↓</button>
-  <button data-key="left" aria-label="Left">←</button>
   <button data-key="right" aria-label="Right">→</button>
   <button data-key="enter" aria-label="Enter">↵</button>
-  <button data-key="interrupt">Ctrl C</button>
-  <button data-key="shift-up" aria-label="Shift + Up"><span aria-hidden="true">⇧ </span>↑</button>
-  <button data-key="shift-down" aria-label="Shift + Down"><span aria-hidden="true">⇧ </span>↓</button>
-  <button data-key="shift-left" aria-label="Shift + Left"><span aria-hidden="true">⇧ </span>←</button>
-  <button data-key="shift-right" aria-label="Shift + Right"><span aria-hidden="true">⇧ </span>→</button>
+  <button data-key="alt-up" aria-label="Alt + Up, answer in Codex"><small>Alt</small>↑</button>
+  <button data-key="alt-down" aria-label="Alt + Down"><small>Alt</small>↓</button>
+  <button data-key="shift-left" aria-label="Shift + Left"><small>Shift</small>←</button>
+  <button data-key="shift-up" aria-label="Shift + Up"><small>Shift</small>↑</button>
+  <button data-key="shift-down" aria-label="Shift + Down"><small>Shift</small>↓</button>
+  <button data-key="shift-right" aria-label="Shift + Right"><small>Shift</small>→</button>
+  <button data-key="interrupt">Ctrl+C</button>
+  <button id="all-keys" aria-expanded="false">All keys</button>
 </nav>
 <nav id="choice-strip" aria-label="Permission menu controls" hidden>
   <button data-key="esc" aria-label="Esc, send Escape to terminal">Esc</button>
@@ -56,7 +98,7 @@
   <button data-key="down" aria-label="Select next option">↓</button>
   <button id="choice-review" aria-haspopup="dialog">Review choice</button>
 </nav>
-<form id="composer"><button type="button" id="toggle-keys" aria-label="Terminal keys" aria-controls="keys" aria-expanded="false"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20v14H2z M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"/></svg></button><textarea id="draft" rows="1" placeholder="Message…" aria-label="Terminal input"></textarea><button type="button" id="expand-draft" aria-label="Edit full message" aria-haspopup="dialog" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4 4 20"/></svg></button><button type="button" id="mic" aria-label="Record voice" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button class="primary" id="send" aria-label="Send input" disabled><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form></section>
+<form id="composer"><button type="button" id="toggle-keys" aria-label="Terminal keys" aria-controls="keys" aria-expanded="false"><svg width="22" height="17" viewBox="0 3 24 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h20v14H2z M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15h8"/></svg><small>Keys</small></button><textarea id="draft" rows="1" placeholder="Message…" aria-label="Terminal input"></textarea><button type="button" id="expand-draft" aria-label="Edit full message" aria-haspopup="dialog" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4 4 20"/></svg></button><button type="button" id="mic" aria-label="Record voice" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><button class="primary" id="send" aria-label="Send input" disabled><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></form></section>
 <dialog id="choice-dialog" class="sheet" aria-labelledby="choice-title" aria-describedby="choice-warning">
   <h2 id="choice-title">Review permission</h2>
   <p id="choice-target" class="muted"></p>

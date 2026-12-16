@@ -26,7 +26,6 @@ import Finder from '../../src/shared/finder.js';
 import Search from '../../src/shared/search.js';
 import Clipboard from '../../src/renderer/termclipboard.js';
 import Review from '../../src/shared/review.js';
-import TermReports from '../../src/renderer/termreports.js';
 import Updates from '../../src/shared/updates.js';
 import lockUpdateEditing from '../../src/shared/updateLock.js';
 import Diagnostics from '../../src/shared/diagnostics.js';
@@ -196,6 +195,10 @@ function fitDraft() {
 }
 function observerKey() { return 'tote.observe.' + inputKey(); }
 function inputBlocked() { return restricted || sessionStorage.getItem(observerKey()) === 'observe' || accessPending.has(inputKey()); }
+function terminalWritable() {
+  return ready && !busy && pane?.kind === 'term' && pane.session?.alive && attached === pane.ref &&
+    !inputBlocked() && !closing.has(inputKey());
+}
 function renderAccess() {
   const observing = restricted || sessionStorage.getItem(observerKey()) === 'observe';
   const supported = pane?.session?.accessControl === true;
@@ -207,7 +210,7 @@ function renderAccess() {
   label.textContent = observing && !supported ? 'Input paused · older host' : access + ' · ' + where;
   $('observe').hidden = restricted || !supported || (observing && observationConfirmed);
   $('take-control').hidden = restricted || !observing && (!supported || sizeController === 'this-viewer');
-  $('take-control').textContent = !supported && observing ? 'Enable input on this viewer' : 'Take control';
+  $('take-control').querySelector('span').textContent = !supported && observing ? 'Enable input on this viewer' : 'Take control';
   $('observe').disabled = $('take-control').disabled = !ready || busy || attached !== pane?.ref || accessPending.has(inputKey());
 }
 function controls() {
@@ -217,22 +220,26 @@ function controls() {
   $('name-session').disabled = !ready || busy || inputBlocked() || attached !== pane?.ref;
   $('request-action').hidden = restricted || !request?.confirmedInput || !!(request.kind && request.kind !== 'agent');
   $('request-action').disabled = !ready || busy || inputBlocked() || requestPending;
-  $('request-action').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
+  $('request-action').querySelector('span').textContent = request?.attention ? 'Acknowledge' : 'Mark for review';
   $('request-status').hidden = $('request-action').hidden;
   const menu = request?.alive && request.permission;
   $('request-status').textContent = menu ? (menu.sentAt ? 'Awaiting agent' : 'Permission requested') : request ? requestLabel(request) : '';
-  const writable = ready && !busy && !inputBlocked() && !closing.has(inputKey()) && pane?.kind === 'term' && pane.session?.alive && attached === pane.ref;
+  const writable = terminalWritable();
   const enabled = writable && !sending.has(inputKey());
   $('send').disabled = !enabled || !!menu || !$('draft').value.trim();
+  $('open-keys').hidden = restricted || !request?.alive || !!menu;
+  $('codex-keys').hidden = request?.profileId !== 'codex';
+  $('open-keys').disabled = $('all-keys').disabled = !enabled || !!menu;
   document.querySelectorAll('[data-key]').forEach(b => b.disabled = !enabled || !!menu);
   permissionChoice.render(menu && !restricted ? {
     client, key:inputKey(), writable:enabled, sent:!!menu.sentAt,
     request:{id:pane.ref, wsId, runId:request.runId, permissionId:menu.id, attentionId:request.attention?.id ?? null},
   } : null);
-  renderNavigation();
   $('find').disabled = !ready || busy || (restricted && (pane?.kind !== 'term' || !term));
   $('sessions').disabled = $('tasks').disabled = $('changes').disabled = !ready || busy || restricted;
   $('new-terminal').disabled = restricted || busy || !ready; $('fit').disabled = !writable;
+  $('reading-mode').hidden = !request?.alive;
+  $('fit').hidden = restricted || !request?.alive;
   for (const id of ['close-terminal', 'close-terminal-menu']) {
     $(id).hidden = restricted || pane?.kind !== 'term';
     $(id).disabled = busy || !ready || (pane?.session && inputBlocked()) || closing.has(inputKey()) || sending.has(inputKey());
@@ -240,10 +247,11 @@ function controls() {
   $('hide-terminal').hidden = pane?.kind !== 'term' || !pane?.session?.alive;
   $('hide-terminal').disabled = busy || !ready || closing.has(inputKey()) || sending.has(inputKey());
   const hidden = hereHidden();
-  $('show-hidden').textContent = 'Hidden terminals ('+hidden.length+')';
+  $('show-hidden').querySelector('span').textContent = 'Hidden terminals ('+hidden.length+')';
   $('show-hidden').hidden = !hidden.length;
   $('show-hidden').disabled = busy || !ready;
   $('mic').disabled = restricted || pane?.kind !== 'term'; $('draft').disabled = restricted || pane?.kind !== 'term';
+  renderNavigation();
   fitDraft();
 }
 function options(id, values, selected) {
@@ -469,8 +477,8 @@ async function showPane(next) {
   $('file-view').hidden = true; $('empty').hidden = true; $('terminal-scroll').hidden = true; $('composer').hidden = pane?.kind !== 'term'; $('keys').hidden = true; $('toggle-keys').setAttribute('aria-expanded','false');
   if (!pane || pane.unavailable) {
     showEmpty(restricted ? 'Terminals only · No sessions in this workspace.' : pane ?
-      'This terminal is no longer running. Review sessions on this computer or start a terminal from ⋮.' :
-      'No panes in this group. Open Files or start a terminal from ⋮.');
+      'This terminal is no longer running. Review sessions on this computer or choose ⋮ → Terminal → New terminal.' :
+      'No panes in this group. Open Files or choose ⋮ → Terminal → New terminal.');
     if (!restricted) {
       const button = document.createElement('button');
       button.textContent = 'Review sessions';
@@ -500,18 +508,12 @@ async function showPane(next) {
     term = new Terminal({ cols: pane.session.cols || 80, rows: pane.session.rows || 24, fontSize: terminalFont, fontFamily: 'monospace', scrollback: 5000, theme: TERMINAL_THEME, convertEol: false });
     term.open($('terminal'));
     term.onLineFeed(() => { if (reading()) unreadLines = Math.min(1000, unreadLines + 1); });
-    attachTerminalTouch($('terminal-scroll'), term, () => paneEpoch,
-      () => ready && !busy && attached === pane?.ref && !inputBlocked() && !closing.has(inputKey()) && pane?.session?.alive);
-    term.onData(data => { if (!TermReports.isTermReport(data)) writeInput(data).catch(e => notify(e.message)); });
-    // Legacy mouse mode emits wheel reports on the binary channel. The host
-    // takes text, so keep coordinates within the single-byte ASCII range.
-    term.onBinary(data => {
-      if (data.length === 6 && data.startsWith('\x1b[M') && [96,97].includes(data.charCodeAt(3))) {
-        const coords = String.fromCharCode(Math.min(127,data.charCodeAt(4)), Math.min(127,data.charCodeAt(5)));
-        writeInput(data.slice(0,4) + coords).catch(e => notify(e.message));
-      }
+    attachTerminalTouch($('terminal-scroll'), term, {
+      paneEpoch: () => paneEpoch,
+      canSend: () => terminalWritable() && !sending.has(inputKey()) && !pane.session.permission,
+      focusDraft: () => $('draft').focus({preventScroll:true}),
+      sendWheel: data => writeInput(data).catch(e => notify(e.message)),
     });
-    term.attachCustomKeyEventHandler(e => { if (e.type === 'keydown' && e.key === 'Enter' && e.shiftKey) { writeInput('\n').catch(e => notify(e.message)); return false; } return true; });
   }
   // Keep one renderer alive: xterm 5.5 has pending viewport callbacks after dispose.
   await new Promise(resolve => term.write('', resolve));
@@ -647,7 +649,7 @@ function applyReadingMode() {
   scroller.classList.toggle('reading', reading());
   $('terminal-text').hidden = !reading();
   const button = $('reading-mode');
-  button.textContent = alternateScreen ? 'Fit grid to width' : 'Wrap text';
+  button.querySelector('span').textContent = alternateScreen ? 'Fit grid to width' : 'Wrap text';
   button.setAttribute('aria-pressed', String(alternateScreen ? fitGrid : wrapped));
   layoutTerminal();
   if (reading()) renderReading(true);
@@ -665,10 +667,11 @@ $('reading-mode').onclick = () => {
 applyReadingMode();
 new ResizeObserver(() => {
   if (alternateScreen) layoutTerminal();
-  // When the keyboard shrinks the stage, the old bottom is already
-  // several lines above the new one by the time this callback fires.
+  // A keyboard animation can restore a scroll position beyond the last
+  // recorded end when it shrinks the viewport in several steps. Keep up
+  // with it, but don't pull a reader back down from history.
   else if (followingOutput() || (reading() && !pendingReading &&
-      Math.abs($('terminal-scroll').scrollTop - lastReadingEnd) <= 1)) revealOutput();
+      $('terminal-scroll').scrollTop >= lastReadingEnd - 1)) revealOutput();
 }).observe($('stage'));
 function hostEvent(event, p) {
   if (event === 'pty:data' && p.id === attached && term) {
@@ -706,7 +709,7 @@ $('request-action').onclick = async () => {
   finally { requestPending = false; controls(); }
 };
 async function writeInput(data, composed = false) {
-  if (!ready || busy || inputBlocked() || closing.has(inputKey()) || !pane?.session?.alive || attached !== pane.ref) throw new Error('Terminal is not ready. Your draft is kept on the phone.');
+  if (!terminalWritable()) throw new Error('Terminal is not ready. Your draft is kept on the phone.');
   const s = pane.session, c = client;
   if (s.permission && (composed || !['\x1b','\x1b[A','\x1b[B'].includes(data) || s.permission.sentAt))
     throw Error('Review this permission menu before sending input.');
@@ -738,7 +741,7 @@ async function hideHere() {
   hiddenTerminals.set(key,{key,device,space,sid,runId,title:pane.title});
   try {
     await renderGroups(true);
-    notify('Hidden here. Reopen from Workspace tools → Hidden terminals.');
+    notify('Hidden here. Reopen from ⋮ → Terminal → Hidden terminals.');
   } catch (error) { hiddenTerminals.delete(key); notify(error.message); }
   finally { controls(); }
 }
@@ -877,15 +880,49 @@ $('composer').onsubmit = async e => {
 const keys = {
   esc:'\x1b', tab:'\t', enter:'\r', interrupt:'\x03',
   up:'\x1b[A', down:'\x1b[B', left:'\x1b[D', right:'\x1b[C',
+  'alt-up':'\x1b[1;3A', 'alt-down':'\x1b[1;3B',
   'shift-up':'\x1b[1;2A', 'shift-down':'\x1b[1;2B', 'shift-left':'\x1b[1;2D', 'shift-right':'\x1b[1;2C',
 };
 document.querySelectorAll('[data-key]').forEach(b => b.onclick = () => writeInput(keys[b.dataset.key]).catch(e => notify(e.message)));
+// The draft keeps focus and its selection while a shortcut goes to the PTY.
+for (const id of ['toggle-keys', 'keys']) $(id).addEventListener('mousedown', event => {
+  if (document.activeElement === $('draft')) event.preventDefault();
+});
+$('draft').addEventListener('keydown', event => {
+  if (event.isComposing || !event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) return;
+  const key = {ArrowUp:'alt-up', ArrowDown:'alt-down'}[event.key];
+  if (!key) return;
+  event.preventDefault();
+  if (!event.repeat) $('keys').querySelector(`[data-key="${key}"]`).click();
+});
+function expandKeys(expanded) {
+  $('keys').classList.toggle('expanded', expanded);
+  $('keys').scrollTop = 0;
+  $('all-keys').setAttribute('aria-expanded', String(expanded));
+  $('all-keys').textContent = expanded ? 'Less' : 'All keys';
+}
+$('draft').addEventListener('focus', () => {
+  // Reopening the IME must give the bottom row back to the message box.
+  if ($('keys').classList.contains('expanded')) expandKeys(false);
+});
+$('all-keys').onclick = () => {
+  const follow = followingOutput();
+  // In landscape an open IME can leave less than two rows of space.
+  if (innerHeight <= 200 && !$('keys').classList.contains('expanded')) $('draft').blur();
+  expandKeys(!$('keys').classList.contains('expanded'));
+  if (follow) revealOutput();
+};
 $('toggle-keys').onclick = () => {
   // Check before the tray shrinks the viewport and the prompt slips below it.
   const follow = followingOutput();
+  expandKeys(false);
   $('keys').hidden = !$('keys').hidden;
   $('toggle-keys').setAttribute('aria-expanded', String(!$('keys').hidden));
   if (follow) revealOutput();
+};
+$('open-keys').onclick = () => {
+  if ($('keys').hidden) $('toggle-keys').click();
+  $('toggle-keys').focus({preventScroll:true});
 };
 $('refresh').onclick = () => $('file-view').hidden ? refresh().catch(e => notify(e.message)) : fileBrowser.refresh();
 $('fit').onclick = async () => {
@@ -1206,7 +1243,7 @@ $('diagnostics-save').onclick = async () => {
 let updateVersion = null;
 function renderDraftCount() {
   const total = [...drafts.values()].filter(text => text.trim()).length + recovery.recovered().length;
-  for (const id of ['home-drafts','open-drafts']) $(id).textContent = total ? 'Drafts (' + total + ')' : 'Drafts';
+  $('home-drafts').textContent = $('open-drafts').querySelector('span').textContent = total ? 'Drafts (' + total + ')' : 'Drafts';
   $('updates-draft-review').hidden = !total;
 }
 function renderUpdateDrafts() { rememberDraft(); renderDraftCount(); }
@@ -1395,6 +1432,7 @@ async function init() {
     else if ($('web-dialog').open) { $('web-dialog').close(); $('web-url').value = ''; }
     else if ($('new-dialog').open) $('new-dialog').close();
     else if (chrome.back() || fileBrowser.back()) return;
+    else if (!$('keys').hidden && $('keys').classList.contains('expanded') && $('all-keys').offsetHeight) $('all-keys').click();
     else if (!$('keys').hidden) $('toggle-keys').click();
     else if (!$('file-view').hidden) {
       const terminal = group?.panes.find(p => p.kind === 'term' && !p.unavailable);

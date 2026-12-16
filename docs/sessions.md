@@ -6,7 +6,7 @@ If you quit Tote during a build, reopen the desktop or select the same computer 
 
 ## After a restart
 
-1. Choose **Sessions** on desktop or **⋮ → Sessions** on Android. Check the computer name above the list. Each computer owns its own sessions. You need full access to recover work.
+1. Choose **Sessions** on desktop or **⋮ → Work → Sessions** on Android. Check the computer name above the list. Each computer owns its own sessions. You need full access to recover work.
 2. Check the workspace, group, pane and name. Use **•••** for the full conversation ID. You can give an agent a recognizable name from its pane menu while it is running.
 3. Select **Resume** for one agent or **Resume all** for every eligible interrupted agent on this computer. The confirmation lists the exact IDs, including sessions outside your current group or search. Review them before confirming.
 4. Check the result in each terminal. The provider must still have the saved chat for the account you are using. If a connection drops during a batch, Tote stops issuing requests. Refresh **Sessions** and check which terminals opened.

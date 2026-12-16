@@ -71,6 +71,24 @@ app.whenReady().then(async()=>{
     await until(`simulation.text().includes(${JSON.stringify(a)})`);
     await until("document.querySelector('#terminal-scroll').scrollTop>300");
     console.log('PASS: server received composer input, streamed 90 lines, latest output visible at desktop 160×83 size.');
+    if (local) {
+      // Collect raw keys only inside the throwaway Bash session. A stray
+      // character from the console, a duplicate or a wrong modifier fails.
+      const expected = Buffer.from('\x1b[1;3A\x1b[1;3B\x1b[1;2A\x1b[1;2B\x1b[1;2D\x1b[1;2C');
+      await send(`printf '%s%s\\n' 'READY_' '${nonce}'; IFS= read -rsN ${expected.length} -t 10 keys && printf '\\n%s%s_%s\\n' 'KEYS_' '${nonce}' "$(printf %s "$keys" | od -An -v -tx1 | tr -d ' \\n')"`);
+      await until(`simulation.text().includes('READY_${nonce}')`);
+      await run("document.querySelector('#reading-mode').click();document.querySelector('.xterm-screen').click()");
+      assert.equal(await run("document.activeElement.id"),'draft');
+      await win.webContents.insertText('Keep this local');
+      await run("document.querySelector('#toggle-keys').click()");
+      for (const key of ['alt-up','alt-down','shift-up','shift-down','shift-left','shift-right']) {
+        await run(`document.querySelector('#keys [data-key="${key}"]').click()`);
+      }
+      await until(`simulation.text().includes('KEYS_${nonce}_${expected.toString('hex')}')`);
+      assert.equal(await run("document.querySelector('#draft').value"),'Keep this local');
+      await run("document.querySelector('#toggle-keys').click();document.querySelector('#reading-mode').click()");
+      console.log('PASS: the live PTY received the exact Alt and Shift arrows. Console typing stayed in the draft.');
+    }
     await send(`i=0; while [ "$i" -lt 6 ]; do printf '%s%s%s\\n' 'STREAM_' '${nonce}_' "$i"; i=$((i+1)); sleep 1; done`);
     await until(`simulation.text().includes('STREAM_${nonce}_1')`);
     await choose(spaces[1].id,created[1].id);

@@ -24,7 +24,7 @@ An older viewer upgrading to 0.6.0 still uses its existing verification rules. T
 
 ## Android
 
-Open **Updates** from Computers or workspace tools. Download verifies the same production manifest policy plus increasing Android versionCode, minimum SDK, package ID, non-debuggable APK, pinned current production signer and installed signing ancestry. APK verification runs again before handing a narrowly scoped content URI to Android's package installer. The OS performs final signature/lineage verification and asks for confirmation. Old-key-only APKs, previews and rollbacks are refused.
+Open **⋮ → Updates** on the Computers screen or **⋮ → Phone → Updates** inside a workspace. Download verifies the same production manifest policy plus increasing Android versionCode, minimum SDK, package ID, non-debuggable APK, pinned current production signer and installed signing ancestry. APK verification runs again before handing a narrowly scoped content URI to Android's package installer. The OS performs final signature/lineage verification and asks for confirmation. Old-key-only APKs, previews and rollbacks are refused.
 
 All unsent drafts, including orphaned drafts, must first be copied or explicitly discarded. Editing remains blocked while native verification/settings/the installer are open. If Android requires **Allow from this source**, returning from settings only shows guidance: tap **Install update** again to continue. Denying permission or canceling the installer keeps the installed app and allows retry. Android owns the actual installation outcome; a return from its installer is not reported as successful installation. The app's version after reopening is authoritative.
 

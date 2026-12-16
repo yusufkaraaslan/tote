@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Organize Android workspace tools into Work, Terminal and Phone. Find an action across all three with **Find a tool**.
+- Add **Alt ↑** and **Alt ↓** for Codex and make all four **Shift** arrows visible without horizontal scrolling. Tap **Keys** beside the message box.
+- Route console taps to the draft on Android. Typing and pasting into an unwrapped terminal can no longer send input behind the message box.
+
 ## 0.7.0
 
 - Restore desktop windows, workspace selection, groups, panes and supported web conversations. Choose the startup behavior under **Settings → Recovery**.

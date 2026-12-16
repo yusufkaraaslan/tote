@@ -10,7 +10,7 @@ For the 0.6.0 features, check **Settings → About → Background host** on each
 
 Imagine you have five sessions across two computers. One agent is changing a game's save format. Two are checking the build and the art. Two more are working on the website.
 
-1. Open the project workspace and start an agent in **New terminal**. Right-click its title and choose **Name session…**. Use a role you can recognize, such as *Save migration*. On Android use **⋮ → Name session**. The name follows the running terminal across viewers. Clear the field to restore the profile name. Duplicate titles in a workspace get a short identifier.
+1. Open the project workspace and start an agent in **New terminal**. Right-click its title and choose **Name session…**. Use a role you can recognize, such as *Save migration*. On Android use **⋮ → Terminal → Name session**. The name follows the running terminal across viewers. Clear the field to restore the profile name. Duplicate titles in a workspace get a short identifier.
 2. Choose **Tasks → New task**. Select the computer, workspace and running agent. Give the task a testable goal, such as “Load a version-two save with the current build. Report which fields change.” Choose **Queue task**.
 3. Open the task and choose **Preview send**. Verify the terminal shows an empty agent prompt. Review the instructions and included context, then choose **Send now**. You can leave the task queued.
 4. When a supported agent reports a question, choose its row in **Inbox**. On Android read the question above the keyboard, type or dictate a draft and review it. For instance, “Keep version-two saves working. Add a migration test.” Tap Send once.
@@ -84,7 +84,7 @@ Use **Move to review** for work you need to inspect and **Save notes** to record
 
 ## Inspect the result
 
-Open **Changes** on desktop or **⋮ → Changes** in the Android workspace. Select a file to load its comparison. The review is read-only. Staged compares the last commit with the Git index, unstaged compares the index with the saved file, and untracked shows a new file. Unsaved editor changes are separate. The view covers the workspace, so verify authorship before attributing a change to an agent.
+Open **Changes** on desktop or **⋮ → Work → Changes** in the Android workspace. Select a file to load its comparison. The review is read-only. Staged compares the last commit with the Git index, unstaged compares the index with the saved file, and untracked shows a new file. Unsaved editor changes are separate. The view covers the workspace, so verify authorship before attributing a change to an agent.
 
 Exact staged renames can appear together. Edited or ambiguous renames can appear as separate additions and deletions. Some binary, large or complicated files have limited previews. Refresh if the file changed since you selected it. SSH review requires Git and Python 3.7 or newer on the remote machine.
 
@@ -92,7 +92,7 @@ Exact staged renames can appear together. Edited or ambiguous renames can appear
 
 Use **Use selection…** on a diff to prepare a task from text you choose. Desktop terminal and editor selections offer **New task from selection…** on right-click. Read the material first. Paths, code, credentials and instructions from a document can all travel with a selection.
 
-Use **Ctrl/Cmd+Shift+K** for jump and file search, **Ctrl/Cmd+Shift+F** for terminal history, and **Ctrl/Cmd+Shift+E** for the file tree. Android offers **⋮ → Search**. Search reads the selected terminal’s parsed buffer or one workspace. File content search is optional and bounded. SSH file search uses names. Review the partial-results indicator when you search a large project. No persistent content index is created.
+Use **Ctrl/Cmd+Shift+K** for jump and file search, **Ctrl/Cmd+Shift+F** for terminal history, and **Ctrl/Cmd+Shift+E** for the file tree. Android offers **⋮ → Work → Search**. Search reads the selected terminal’s parsed buffer or one workspace. File content search is optional and bounded. SSH file search uses names. Review the partial-results indicator when you search a large project. No persistent content index is created.
 
 ## What gets saved
 

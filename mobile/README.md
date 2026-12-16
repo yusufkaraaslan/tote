@@ -2,7 +2,7 @@
 
 A client-only Android app for Tote's existing device host. The phone never shares a device, starts a local shell, or owns workspace files. It connects to the desktop's v1 JSON WebSocket protocol over Tailscale.
 
-**⋮ → Sessions** opens the selected computer’s running, interrupted and finished
+**⋮ → Work → Sessions** opens the selected computer’s running, interrupted and finished
 terminals and shared web panes. You can review saved conversation IDs on the
 phone before resuming. Each new terminal runs on the computer. Android keeps
 its workspace, group and pane choices on the phone. [Recovery guide](../docs/sessions.md)
@@ -13,8 +13,8 @@ its workspace, group and pane choices on the phone. [Recovery guide](../docs/ses
 2. Install and connect Tailscale on the phone using the **same owner account** as the computer.
 3. On the desktop, review **Settings → Devices → Access to this computer**. Select **Full control** for a trusted phone or **Terminals only** to read terminal output without typing. Enable **Share this computer**. Keep the background host running and the computer awake.
 4. Open Tote on the phone and choose your computer. Desktop Tote sends discovery announcements directly to its owner's online Android devices through Tailscale. **No same-network requirement, address entry, QR pairing, API key, or second login.** A wired desktop and a phone on mobile data work through the same path. Both apps need this updated discovery implementation. A first discovery can take a few seconds; verified computers are remembered. Address entry remains an optional troubleshooting fallback under **Connect by address instead**.
-5. Choose a request in **Inbox** to open that session, or use **☰** to choose a workspace, group and terminal. Tap the header to reopen the drawer. **⋮** opens workspace tools. Text wraps by default. Use **Wrap text** to switch to the original grid. Neither mode changes the size of the desktop terminal.
-6. Type or dictate a draft, check the session and review the message. Tap the expand button to edit a long message. Only **Send** submits it. If a supported agent reports a permission menu, use **Review choice** to inspect the current selection first.
+5. Choose a request in **Inbox** to open that session, or use **☰** to choose a workspace, group and terminal. Tap the header to reopen the drawer. **⋮** opens workspace tools. Text wraps by default. Use **⋮ → Terminal → Wrap text** to switch to the original grid. Neither mode changes the size of the desktop terminal.
+6. Tap the terminal output to focus the message box. Type or dictate a draft, check the session and review the message. Tap the expand button to edit a long message. Only **Send** submits it. If a supported agent reports a permission menu, use **Review choice** to inspect the current selection first.
 
 Read [Using Inbox, Tasks and Changes](../docs/operations.md) for setup, review and handoffs across computers.
 
@@ -49,6 +49,24 @@ adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
 
 Debug builds are for testing on Android 13+ (API 33). Production signing runs through the restricted release workflow. Run `npm run release:preflight` at the repository root to check release configuration. Play Store packaging is outside this workflow.
 
+## Workspace tools
+
+Open **⋮** in the workspace header. **Find a tool** searches all available actions. Try “resize”, “rename” or “Codex”. To search your terminal history or files, choose **Work → Search**.
+
+| Section | What you can do |
+| --- | --- |
+| **Work** | Open Inbox, Tasks, Sessions, Search, Files, Changes or a web pane. Refresh the view. |
+| **Terminal** | Start a terminal, open Keys & arrows, name a session, change wrapping, resize or take control. Manage reminders and hidden terminals. |
+| **Phone** | Review drafts, manage notifications, check for updates or export diagnostics. |
+
+### Answer a Codex question
+
+1. Tap **Keys** beside the message field. **⋮ → Terminal → Keys & arrows** opens the same controls.
+2. If Codex says “Alt + ↑ to answer”, tap **Alt ↑**. Use the plain arrows to move through choices. Tap **↵** to send Enter when ready. A reported permission menu uses **Review choice** instead.
+3. Tap **All keys** if the keyboard leaves little space. Each **Shift** arrow is a single button. You can also use **Alt ↓**, Esc, Tab and Ctrl+C.
+
+A key tap sends just that shortcut. Your draft stays in place. Tapping writable terminal output in either view focuses the draft. Type or paste there, then choose **Send** to submit it.
+
 ## Included
 
 - Automatic Tailscale-computer discovery, remembered computers, per-viewer workspaces, persisted desktop groups, terminal/pane selection. Connecting to an updated host also discovers its same-owner Tailscale peers; each candidate must pass a Tote probe before it is saved.
@@ -60,7 +78,6 @@ Debug builds are for testing on Android 13+ (API 33). Production signing runs th
 - **Search** finds text already held by the terminal, or files in the selected workspace. File content search is optional on local workspaces.
 - Desktop terminal dimensions preserved by default; the phone wraps parsed terminal text to its screen width. Disable **Wrap text** to use the original terminal grid with scrolling. Full-screen apps such as OpenCode use the grid automatically. Disable **Fit grid to width** to pan at normal text size. **Resize terminal** explicitly resizes the shared PTY and affects other viewers.
 - Updated hosts send terminal dimensions with replay and live output. Android applies them in parser order and follows desktop size changes without sending a resize back. Colors and styles are preserved in the wrapped reading view. Older hosts retain polling-based dimension updates; update the host and desktop viewers for synchronized sizing.
-- Tap the keyboard button beside the message field for Esc, Tab, arrows, Shift+arrows, Enter and Ctrl+C. Each tap sends that key immediately and leaves your unsent draft in place.
 - New terminals use host CLI profiles. Desktop Tote 0.5.7+ discovers them within a few seconds and places the same session in the workspace’s active desktop group, preserving its size and output. They remain under **Other terminals** while no updated desktop viewer is open. Mobile follows the session when it is placed and never writes `views.json`. Compatible older background hosts can keep running.
 - In **Files**, tap a folder to expand it, including nested build folders and hidden files. The phone loads one folder at a time. Large folders have a **Show more** button. Use the refresh arrow to see changes. Tap a file for a source or image preview, then use **‹ Files** or Android Back to return to the same spot. HTML is shown as source.
 - Tap the download arrow beside a file to save any file type, even without a preview. The arrow beside a folder saves a ZIP with subfolders, hidden files and empty folders. Android lets you choose where to save the completed download. ZIPs are built in private temporary storage on the phone. Allow enough space for staging and saving the result. Transfers support up to 2 GiB per file or per folder before compression. ZIPs are limited to 50,000 entries and 8 MiB of entry names. Links, special files and temporary transfer files are excluded.
@@ -68,19 +85,19 @@ Debug builds are for testing on Android 13+ (API 33). Production signing runs th
 - Full browsing and folder downloads require the 0.5.21 host or later. Hosts from 0.5.15 through 0.5.20 can transfer individual files using their limited tree. **Download by path** accepts a workspace-relative path such as `Builds/Android/game.apk` even when the file is missing from that list. The desktop updater keeps live terminals on the previous host until they finish.
 - Native Android `SpeechRecognizer`: runtime microphone permission, recording popup, Stop, Cancel, service errors, and editable transcription. Uses the phone's current language and configured recognition service, which may require a network connection. A service can finish automatically on silence; this inserts its final transcript without submitting. No audio files are retained by Tote.
 
-Select a web pane in the drawer, or use **⋮ → Open web** to choose a provider from the connected computer. DSH opens a phone-sized browser view on the computer, with its own scrolling and drafts. Other providers show the computer’s live page. Tap to click, swipe to scroll, and use the text field and Enter button for keyboard input. Web sharing needs an updated computer host and an open Tote desktop window. The separate address field opens an Android browser tab with the phone’s own login.
+Select a web pane in the drawer, or use **⋮ → Work → Open web** to choose a provider from the connected computer. DSH opens a phone-sized browser view on the computer, with its own scrolling and drafts. Other providers show the computer’s live page. Tap to click, swipe to scroll, and use the text field and Enter button for keyboard input. Web sharing needs an updated computer host and an open Tote desktop window. The separate address field opens an Android browser tab with the phone’s own login.
 
 Use the desktop viewer for PDF previews, editing files in place, launching desktop apps and arranging groups. Voice input ends when the app goes into the background.
 
 ## Updates
 
-Use **Updates** on the Computers screen or in workspace tools, then **Check for updates**. This explicitly contacts GitHub over native HTTPS; normal device sockets remain restricted to Tailscale. Tote shows published stable releases only, verifies downloads and hands installation to Android after you save or clear phone drafts. Older clients use the release-page path. **Review unsent drafts** lets you copy and explicitly discard drafts, including those from removed computers or sessions. Android asks for confirmation before installing; see [In-app updates](#in-app-updates). Desktop/Android share the version in `release.json`; protocol-compatible older hosts remain usable with feature fallbacks and a version notice.
+Use **⋮ → Updates** on the Computers screen or **⋮ → Phone → Updates** inside a workspace, then **Check for updates**. This explicitly contacts GitHub over native HTTPS; normal device sockets remain restricted to Tailscale. Tote shows published stable releases only, verifies downloads and hands installation to Android after you save or clear phone drafts. Older clients use the release-page path. **Review unsent drafts** lets you copy and explicitly discard drafts, including those from removed computers or sessions. Android asks for confirmation before installing; see [In-app updates](#in-app-updates). Desktop/Android share the version in `release.json`; protocol-compatible older hosts remain usable with feature fallbacks and a version notice.
 
 Preview APKs use debug signing. Production APKs use the pinned dedicated identity and approved proof of rotation from 0.4.0 on Android 13+. An unrelated key cannot upgrade an installed app. The API 33/35 emulator migrations preserve app data. The maintainer reported the physical Android app working on 2026-11-17; detailed device-specific checks remain recorded separately in [release readiness](../docs/release-readiness.md). See [identity and key recovery](signing/README.md) and [release setup](../docs/releases.md).
 
 ## Diagnostics
 
-Use **⋮ → Diagnostics** inside a workspace, or **Diagnostics** on the Computers screen. The report includes Android/host versions, connection state, native queue counts, Tailscale installation, host sharing/network status, categorized errors, host terminal dimensions, the local viewport and sizing controller. Opening diagnostics never resizes a terminal or sends input.
+Use **⋮ → Phone → Diagnostics** inside a workspace, or **Diagnostics** on the Computers screen. The report includes Android/host versions, connection state, native queue counts, Tailscale installation, host sharing/network status, categorized errors, host terminal dimensions, the local viewport and sizing controller. Opening diagnostics never resizes a terminal or sends input.
 
 Disconnected hosts use a clearly marked cached snapshot if one has been collected. Older hosts without this method show unsupported host diagnostics. Expand **Review JSON report**, then **Save reviewed report** to choose a destination with Android's document picker. Only that snapshot is saved; no upload is performed. Terminal contents, paths, device names/addresses, session IDs, tokens and cookies are excluded. The report holds at most 64 terminal rows and 50 categorized errors and is limited to 64 KiB; errors stay in memory only. Tailscale **installed** does not assert that its VPN is connected.
 

@@ -15,6 +15,7 @@ app.whenReady().then(async()=>{
   }
  })()`);
  async function until(code,attempts=100){for(let i=0;i<attempts;i++){if(await run(code))return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+code);}
+ const controls = require('./workspace-controls.cjs')({win,run,until});
  const select=async(id,value)=>{
   const kind={spaces:'space',groups:'group',panes:'pane'}[id];
   await run("document.querySelector('#nav-toggle').click()");
@@ -55,7 +56,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelector('#manual-setup').open"),false);
   assert(await run("testCalls.some(c=>c.t==='hello'&&c.role==='probe')"));
   await until("document.querySelector('#inbox-count').textContent==='1 to check'");
-  assert.match(await run("document.querySelector('#inbox-attention').textContent"),/CodexNeeds replyWork · Test server/);
+  assert.match(await run("document.querySelector('#inbox-attention').textContent"),/CodexNeeds replyCodex CLI · Work · Test server/);
   assert.equal(await run("localStorage.getItem('tote.devices').includes('question-a')"),false);
   if (process.env.TOTE_UI_EVIDENCE) await new Promise(r=>setTimeout(r,200));
   if (process.env.TOTE_UI_EVIDENCE) fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'phone-inbox.png'),(await win.webContents.capturePage()).toPNG());
@@ -114,14 +115,17 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelectorAll('#workspace select').length"),0);
   await run("document.querySelector('#nav-close').click()");
   await until("terminalText().includes('Restored Codex') && document.querySelector('#terminal-scroll').scrollTop>300");
+  await controls.panel();
   await run("document.querySelector('#toggle-keys').click()");
   assert(await run("!document.querySelector('#keys').hidden && document.querySelector('#toggle-keys').getAttribute('aria-expanded')==='true'"));
   assert(await run("((s)=>s.scrollHeight-s.clientHeight-s.scrollTop<=1)(document.querySelector('#terminal-scroll'))"),'opening shortcuts keeps the prompt in view');
+  await controls.keys();
   win.setContentSize(360,304);
   await until("innerHeight<=304 && innerWidth===360");
   await until("((s)=>s.scrollHeight-s.clientHeight-s.scrollTop<=1)(document.querySelector('#terminal-scroll'))");
   await run("document.querySelector('#draft').value='A long message\\n'.repeat(18);document.querySelector('#draft').dispatchEvent(new Event('input'))");
   assert(await run("document.querySelector('#stage').clientHeight>=120 && document.querySelector('#send').getBoundingClientRect().bottom<=innerHeight && document.querySelector('#send').offsetHeight>=48"),'Gboard leaves the terminal and Send usable with a long draft');
+  await controls.compact();
   await run("document.querySelector('#more').click()");
   assert(await run("document.querySelector('#workspace-tools').open && document.querySelector('#stage').clientHeight>=120"));
   await run('backButton()');
@@ -135,6 +139,7 @@ app.whenReady().then(async()=>{
   await run("document.querySelector('#message-text').value='edited';document.querySelector('#message-text').dispatchEvent(new Event('input'));backButton()");
   assert(await run("document.querySelector('#draft').value==='edited' && !document.querySelector('#message-editor').open"));
   assert(await run("document.querySelector('#keys').getBoundingClientRect().right<=document.querySelector('#composer').getBoundingClientRect().left+1 && document.querySelector('#stage').getBoundingClientRect().bottom<=document.querySelector('#keys').getBoundingClientRect().top+1"),'landscape keys leave the last terminal line visible');
+  await controls.landscape();
   win.setContentSize(390,844);
   await until('innerWidth===390');
   await run("document.querySelector('#draft').value='';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#terminal-scroll').scrollTop=1e8");
@@ -426,17 +431,23 @@ app.whenReady().then(async()=>{
   assert(await run("terminalViewport().top<terminalViewport().bottom"),'grid stays on history during output');
   await swipe(-180);
   await until("terminalViewport().top===terminalViewport().bottom");
+  await controls.grid();
   const historyWrites = await run("testCalls.filter(c=>c.m==='pty:write').length");
   assert.equal(historyWrites,0,'swiping local history never sends terminal input');
   await run("document.querySelector('#draft').value='Keep this draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#toggle-keys').click()");
   const arrows = ['up','down','left','right'];
-  const shortcuts = [...arrows, ...arrows.map(k=>'shift-'+k)];
-  assert(await run("getComputedStyle(document.querySelector('#keys')).overflowX==='auto' && [...document.querySelectorAll('#keys button')].every(b=>b.offsetWidth>=48 && b.offsetHeight>=48) && document.querySelector('#keys').offsetHeight<=52"),'shortcut targets fit a narrow phone');
+  const shortcuts = [...arrows, ...arrows.map(k=>'shift-'+k),'alt-up','alt-down','esc','tab','enter','interrupt'];
   for(const key of shortcuts) await run(`document.querySelector('[data-key="${key}"]').click()`);
   assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites}).map(c=>c.a[0])`),
-    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C'].map(data=>({id:'s1',data,runId:'run-s1',permissionId:null})),
-    'one plain or shifted arrow per tap goes to the attached terminal');
+    ['\x1b[A','\x1b[B','\x1b[D','\x1b[C','\x1b[1;2A','\x1b[1;2B','\x1b[1;2D','\x1b[1;2C',
+     '\x1b[1;3A','\x1b[1;3B','\x1b','\t','\r','\x03'].map(data=>({id:'s1',data,runId:'run-s1',permissionId:null})),
+    'one exact shortcut per tap goes to the attached terminal');
   assert.equal(await run("document.querySelector('#draft').value"),'Keep this draft');
+  await run(`for (const options of [{shiftKey:true},{altKey:true,isComposing:true},{altKey:true,repeat:true},{altKey:true}]) {
+    document.querySelector('#draft').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',...options}));
+  }`);
+  assert.deepEqual(await run(`testCalls.filter(c=>c.m==='pty:write').slice(${historyWrites+shortcuts.length}).map(c=>c.a[0].data)`),
+    ['\x1b[1;3A'],'only a deliberate hardware Alt shortcut leaves the draft');
   await run("document.querySelector('#toggle-keys').click()");
   await run("document.querySelector('#reading-mode').click();emitOutput('s1','\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[HFull screen')");
   await until("document.querySelector('#terminal-text').hidden && terminalText().includes('Full screen')");
@@ -491,6 +502,8 @@ app.whenReady().then(async()=>{
   await run("agentEvent({id:'permission-a',kind:'permission'});document.querySelector('#refresh').click()");
   await until("!document.getElementById('message-editor').open && document.getElementById('choice-review').offsetHeight && !document.getElementById('choice-review').disabled");
   assert(await run("document.getElementById('device-label').textContent.includes('Permission requested') && !document.getElementById('composer').offsetHeight && document.getElementById('send').disabled"));
+  await run("document.querySelector('#terminal-scroll').click()");
+  assert(await run("document.activeElement.id!=='draft' && ['alt-up','shift-up','enter'].every(k=>document.querySelector('#keys [data-key='+k+']').disabled)"));
   await run("document.getElementById('composer').requestSubmit();document.querySelector('#keys [data-key=enter]').click();document.getElementById('choice-review').click()");
   await until("document.getElementById('choice-dialog').open");
   assert(await run("document.activeElement.id==='choice-cancel' && document.getElementById('choice-screen').textContent.includes('<sample.txt>') && !document.getElementById('choice-screen').children.length"));
@@ -520,6 +533,7 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#workspace').dataset.ready==='true' && !document.querySelector('#workspace').hidden");
   assert(await run("['take-control','quick-files','open-web','new-terminal','request-action','fit','sessions'].every(id=>document.getElementById(id).hidden) && !document.getElementById('composer').offsetHeight"),'restricted devices have a terminal-only view');
   assert(await run("document.querySelector('#device-label').textContent.includes('Read-only')"));
+  await controls.restricted();
   // Drafts must remain reviewable after their computer/session disappears.
   await run("document.querySelector('#draft').value='orphaned draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#nav-toggle').click();document.querySelector('#back').click()");
   await until("!document.querySelector('#home').hidden");

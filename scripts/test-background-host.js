@@ -1,5 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { LocalHost } = require('../src/main/localHost');
 const { Runtime } = require('../src/host/runtime');
@@ -28,6 +29,26 @@ function fixture() {
   return dir;
 }
 
+// A random profile can hash to a Windows excluded port or another process's
+// listener. Pick a usable test profile before starting the real singleton.
+async function hostFixture() {
+  for (let attempt = 1; ; attempt++) {
+    const dir = fixture();
+    try {
+      const {address, port} = endpoint(dir);
+      await new Promise((resolve, reject) => {
+        const probe = net.createServer(socket => socket.destroy());
+        probe.once('error', reject);
+        probe.listen({host:address, port, exclusive:true}, () => probe.close(resolve));
+      });
+      return dir;
+    } catch (error) {
+      fs.rmSync(dir, {recursive:true, force:true});
+      if (attempt >= 12 || error.syscall !== 'listen' || !['EACCES', 'EADDRINUSE'].includes(error.code)) throw error;
+    }
+  }
+}
+
 test('local host rejects missing credentials, browsers, wrong tokens and public addresses', () => {
   const token = 'f'.repeat(64), headers = { authorization: 'Bearer ' + token };
   assert.equal(authorize(token, '127.0.0.1', { headers }).ok, true);
@@ -36,7 +57,7 @@ test('local host rejects missing credentials, browsers, wrong tokens and public 
 });
 
 test('host owns a singleton endpoint and refuses unauthenticated or remote administrative methods', { timeout: 15000 }, async () => {
-  const dir = fixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
+  const dir = await hostFixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
   try {
     await runtime.start();
     await assert.rejects(new Runtime(dir).start(), /EADDRINUSE/);
@@ -66,7 +87,7 @@ test('host owns a singleton endpoint and refuses unauthenticated or remote admin
 });
 
 test('local viewers attach while optional sharing setup is still pending', { timeout: 10000 }, async () => {
-  const dir = fixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
+  const dir = await hostFixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
   let release, entered = false;
   const pending = new Promise(resolve => { release = resolve; });
   runtime.applySettings = () => { entered = true; return pending; };
@@ -83,7 +104,7 @@ test('local viewers attach while optional sharing setup is still pending', { tim
 });
 
 test('sharing recovers when Tailscale becomes ready and disabling sharing cancels retries', async t => {
-  const dir = fixture(), runtime = new Runtime(dir);
+  const dir = await hostFixture(), runtime = new Runtime(dir);
   const TS = require('../src/host/tailscale');
   const { DeviceServer } = require('../src/host/server');
   try {
@@ -129,7 +150,7 @@ test('sharing recovers when Tailscale becomes ready and disabling sharing cancel
 });
 
 test('a real PTY survives its starting process exiting and reconnect preserves shell state without replaying input', { timeout: 45000 }, async () => {
-  const dir = fixture(), host = new LocalHost(dir);
+  const dir = await hostFixture(), host = new LocalHost(dir);
   let child;
   const marker = 'm' + Date.now();
   try {
@@ -258,7 +279,7 @@ test('Windows startup shortcut round-trips its target and arguments', { skip: pr
 });
 
 test('downloads stay pinned across workspace changes and missing destinations keep staged files', { timeout: 10000 }, async () => {
-  const dir = fixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
+  const dir = await hostFixture(), runtime = new Runtime(dir), host = new LocalHost(dir);
   try {
     await runtime.start(); await host.addViewer({ id: 'viewer', send() {} });
     await host.call('local:focus', 'viewer');
@@ -345,7 +366,7 @@ test('only a completed newer compatible sibling runtime can be queued', () => {
 });
 
 test('queued host handoff waits for the last PTY and finishes with its viewer closed', {timeout:30000}, async () => {
-  const dir = fixture();
+  const dir = await hostFixture();
   const runtime = new Runtime(dir), host = new LocalHost(dir);
   try {
     await runtime.start();

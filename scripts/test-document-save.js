@@ -5,6 +5,20 @@ const {execFileSync} = require('node:child_process');
 const Documents = require('../src/host/documents');
 const ssh = require('../src/main/sshfix');
 
+// A rejected path exits before reading stdin. A pipe can then yield EPIPE
+// instead of the shell's diagnostic, so use a regular file for test input.
+function shell(dir, cmd, input) {
+  const options = {stdio:['ignore','pipe','pipe'], timeout:3000};
+  if (input == null) return execFileSync('sh',['-c',cmd],options);
+  const file = path.join(dir,'stdin');
+  fs.writeFileSync(file,input);
+  const fd = fs.openSync(file,'r');
+  try {
+    options.stdio[0] = fd;
+    return execFileSync('sh',['-c',cmd],options);
+  } finally { fs.closeSync(fd); }
+}
+
 test('SSH save runs with quoted names, concurrent viewers, deletion and a sibling symlink', {skip:process.platform === 'win32'}, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tote's folder-"));
   t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
@@ -16,7 +30,7 @@ test('SSH save runs with quoted names, concurrent viewers, deletion and a siblin
   const conn = {host:'test', run:async (cmd, {input,retry}) => {
     assert.strictEqual(retry,false);
     if (hold) await hold;
-    return execFileSync('sh',['-c',cmd],{input,stdio:'pipe'});
+    return shell(dir,cmd,input);
   }};
   const ws = {backend:() => ({conn,root,resolveSafe:rel => ssh.remoteResolve(root,rel)}),
     active:() => ({host:conn.host,id:'a'}), readDoc:rel => ({text:fs.readFileSync(path.join(root,rel),'utf8')})};
@@ -39,7 +53,7 @@ test('SSH save runs with quoted names, concurrent viewers, deletion and a siblin
   assert.deepEqual(fs.readdirSync(root), [name]);
   fs.symlinkSync(dir,path.join(root,'escape'));
   const cmd = ssh.saveDocumentCommand(root,path.join(root,'escape','note'),base.revision,true,'t');
-  assert.throws(() => execFileSync('sh',['-c',cmd],{input:'test',stdio:'pipe'}),/escapes workspace/);
+  assert.throws(() => shell(dir,cmd,'test'),/escapes workspace/);
   assert(!fs.existsSync(path.join(dir,'note')));
 });
 
@@ -51,7 +65,7 @@ test('remote file operations stay in their physical workspace and preserve exist
   const conn={root,host:'fixture',cacheDir:path.join(dir,'cache'),
     async run(command,options={}) {
       const input=options.inputFile ? fs.readFileSync(options.inputFile) : options.input;
-      try { return execFileSync('sh',['-c',command],{input,stdio:'pipe',timeout:3000}); }
+      try { return shell(dir,command,input); }
       catch (error) { throw Error(error.stderr?.toString() || 'Remote command failed'); }
     },
     async text(command,options){return (await this.run(command,options)).toString();}};

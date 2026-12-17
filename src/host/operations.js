@@ -1,4 +1,5 @@
 const {randomUUID} = require('node:crypto');
+const Inbox = require('../shared/inbox');
 
 // Metadata comes from the host that owns the PTY, independent of the selected
 // workspace. Never put cwd, command lines, user input or output in the Inbox.
@@ -40,6 +41,30 @@ class Operations {
       left -= bytes;
       if (space) { result.spaces.push(space); included.add(space.id); }
       result.sessions.push(row);
+    }
+    return result;
+  }
+  // An explicitly enabled Android background check only needs routing IDs
+  // and a generic notification category. No names, prompts, paths or output.
+  alerts() {
+    const result = {version:1,items:[],partial:false};
+    let left = 48*1024;
+    const active = this.host.sessions.list()
+      .filter(s=>s.kind==='agent' && s.attention?.id && !s.attention.sentAt)
+      .sort((a,b)=>(b.attention.at||0)-(a.attention.at||0));
+    for (const s of active) {
+      const kind = Inbox.kind(s);
+      if (!['reply','permission','failed','review'].includes(kind)) continue;
+      const {id,wsId,runId} = s;
+      if (![id,wsId,runId,s.attention.id].every(key=>typeof key==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(key))) {
+        result.partial = true;
+        continue;
+      }
+      const entry = {id,wsId,runId,attentionId:s.attention.id,type:kind==='review'?'review':'attention'};
+      const size = Buffer.byteLength(JSON.stringify(entry))+1;
+      if (size > left || result.items.length >= 128) { result.partial = true; continue; }
+      left -= size;
+      result.items.push(entry);
     }
     return result;
   }

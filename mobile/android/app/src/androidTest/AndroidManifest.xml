@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.tote.mobile.GrantActivity" android:exported="true" />
+        <provider android:name="com.tote.mobile.SampleProvider" android:exported="false"
+            android:authorities="com.tote.fixture.incoming" android:grantUriPermissions="true"/>
+    </application>
+</manifest>

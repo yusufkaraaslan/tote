@@ -381,7 +381,7 @@ the message box. See the [Android workspace guide](mobile/README.md#workspace-to
 | Inbox | Find a waiting session across reachable computers. Check offline status and filter by name. |
 | Navigation | Choose a computer, workspace, group or pane. Hide a terminal on this phone or stop it for all viewers. |
 | Tasks and review | Queue work, confirm a send, record results and inspect Git changes. |
-| Notifications | Optional generic alerts while Tote is active, with a per-session mute. |
+| Notifications | Private alerts and per-session mute. Choose one computer to check in the background for up to an hour. |
 | Live terminals | Screen/scrollback replay, live output, input, reconnect and foreground resume |
 | Phone reading | Wraps parsed terminal output to the phone width with terminal colors and styles; **Wrap text** switches to the original grid |
 | Terminal size | Preserves host dimensions on attach; **Resize terminal** explicitly changes the shared PTY for all viewers |
@@ -389,16 +389,18 @@ the message box. See the [Android workspace guide](mobile/README.md#workspace-to
 | Voice | Microphone → record → Stop → editable transcription; sending is a separate action |
 | Drafts | In memory by default with optional encrypted, manual recovery for up to 24 hours. Reconnect never retries input. |
 | New terminals | Start a host CLI profile; sessions appear under **Other terminals** until arranged on desktop |
-| Files | Browse, preview text and images, upload files, or download files and zipped folders. HTML previews show source. |
+| Files | Preview text, images and PDFs. Share files into a selected workspace from Android or use the file picker. Download individual files or ZIPs. HTML opens as source. |
 | Web | View and control shared web panes while a desktop window is open on the selected computer. |
 
 Phone navigation does not rearrange or save the desktop layout. Speech uses Android's
 configured recognition service and current language, and may require a network
 connection. Tote does not retain audio files.
 
-For in-place document edits, PDF previews, native app launch and rearranging
-groups, use the desktop viewer. The phone stops recording and disconnects its
-viewer when backgrounded. The host keeps sessions running.
+Use the desktop viewer for in-place document edits, native app launch and
+rearranging groups. The phone stops recording and disconnects its viewer when
+backgrounded. The host keeps sessions running. Android share-sheet uploads
+and optional background alerts require a 0.8.1 or newer host.
+[Android files and alerts](mobile/README.md#sharing-files-and-checking-for-alerts)
 
 See the [Android README](mobile/README.md) for native development, testing,
 simulation tools and physical-device verification limits.

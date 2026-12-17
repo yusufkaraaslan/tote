@@ -1,4 +1,6 @@
 import FileTransfer from '../../src/shared/fileTransfer.js';
+import { previewPdf } from './pdf.js';
+import { Pdf } from './native.js';
 import { directorySource } from './directory.js';
 
 const $ = id => document.getElementById(id);
@@ -46,6 +48,7 @@ export function createFileBrowser(transfers) {
   // Keep the old scroll position and open branches only for the same device
   // and space. Android's system pickers can cause a full socket reconnect.
   function close() {
+    view?.pdf?.close();
     if (view && !tree.hidden) memory.scroll = content.scrollTop;
     view = null;
     for (const dialog of dialogs) if (dialog.open) dialog.close();
@@ -211,11 +214,16 @@ export function createFileBrowser(transfers) {
 
   async function showPreview(path) {
     const v = view, ticket = v.preview = {};
+    v.pdf?.close();
     if (!tree.hidden) memory.scroll = content.scrollTop;
     mode(true);
     content.scrollTop = 0;
     const loading = element('p','Loading…','muted');
     preview.replaceChildren(element('h3',path),button('Download to this phone', () => transfers.download(path)),loading);
+    if (/\.pdf$/i.test(path)) {
+      v.pdf = previewPdf(Pdf,v.context,path,loading,back);
+      return;
+    }
     const doc = await v.context.client.call('workspace:readDoc',[path]).catch(error => ({error:error.message}));
     if (view !== v || v.preview !== ticket) return;
     if (doc?.error) loading.textContent = doc.error;
@@ -229,6 +237,7 @@ export function createFileBrowser(transfers) {
     const dialog = dialogs.find(d => d.open);
     if (dialog) { dialog.close(); return true; }
     if (!view || preview.hidden) return false;
+    view.pdf?.close(); view.pdf = null;
     view.preview = null;
     if (!list.childElementCount) refresh();
     else {

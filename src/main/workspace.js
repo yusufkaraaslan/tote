@@ -315,15 +315,18 @@ class WorkspaceManager {
     return { ...found, path: wsPath(found) };
   }
 
-  setActive(id) {
+  setActive(id, {forUpload = false} = {}) {
     const data = this.cfg.getWorkspaces();
     const target = data.list.find((w) => w.id === id);
     if (!target) throw new Error('Unknown workspace: ' + id);
-    data.active = id;
+    // Android's separate share viewer needs the selected inbox without
+    // changing where a future desktop window will start.
+    if (!forUpload) data.active = id;
     if (target.temp) target.lastUsed = Date.now();   // what the sweep reads
     this.cfg.saveWorkspaces(data);
-    this.ensureInbox();
-    return this.active();
+    const selected = this.scoped(id);
+    selected.ensureInbox();
+    return selected.active();
   }
 
   add(name, absPath) {

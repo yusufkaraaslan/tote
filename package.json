@@ -1,7 +1,7 @@
 {
   "name": "tote",
   "productName": "Tote",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Manage AI agents, direct work across computers and review results in one workspace.",
   "homepage": "https://github.com/yusufkaraaslan/tote",
   "main": "src/main/main.js",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+- Share up to 16 Android files to a workspace inbox. Review names and destinations, follow progress and cancel without overwriting files.
+- Read PDFs on Android with page navigation and zoom. The phone renders pages in an isolated process.
+- Enable private agent alerts from a selected computer for up to an hour while away. Stop from Android or inside Tote.
+
+[Release notes](docs/releases/v0.8.1.md) · [Android guide](mobile/README.md#sharing-files-and-checking-for-alerts)
+
 ## 0.8.0
 
 - Add desktop workspace templates for development and research. Save your own groups, layouts, file paths, tools and role names.

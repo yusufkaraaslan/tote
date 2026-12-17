@@ -134,8 +134,8 @@ class Host {
       this.emit('workspace:changed', wsId, (v) => v.wsId === wsId));
   }
 
-  setViewerSpace(ctx, id) {
-    const space = this.workspace.setActive(id);   // stamps lastUsed, makes the inbox
+  setViewerSpace(ctx, id, options) {
+    const space = this.workspace.setActive(id, options);   // stamps lastUsed, makes the inbox
     ctx.viewer.wsId = id;
     ctx.wsId = id;
     this.syncWatches();
@@ -280,8 +280,8 @@ function methods(host) {
     },
     /* ----- spaces ----- */
     'workspaces:list': (ctx) => host.wsState(ctx),
-    'workspaces:setActive': (ctx, id) => {
-      const space = host.setViewerSpace(ctx, id);
+    'workspaces:setActive': (ctx, id, options) => {
+      const space = host.setViewerSpace(ctx, id, {forUpload:options?.forUpload === true});
       return space;
     },
     'workspaces:remove': async (ctx, id, expected) => {

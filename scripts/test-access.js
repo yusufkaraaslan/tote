@@ -78,7 +78,29 @@ test('terminal-only observers use a narrow protocol and can be revoked without s
   const s = host.sessions.spawn({sid:'a',viewerId:'original',spec:{cols:113,rows:29},
     meta:{wsId:'one',title:'Agent',cwd:'private-path'}});
   host.sessions.spawn({sid:'login',viewerId:'original',spec:{},meta:{wsId:'one',kind:'connect'}});
+  const probe = () => new Promise((resolve,reject)=>{
+    const ws = new (require('ws'))('ws://127.0.0.1:'+options.port);
+    ws.once('open',()=>ws.send(JSON.stringify({t:'hello',v:1,role:'probe',alerts:1,inbox:1})));
+    ws.once('message',data=>{ resolve(JSON.parse(data)); ws.close(); });
+    ws.once('error',reject);
+  });
   const full = await open();
+  const source = host.sessions.map.get(s.id).meta;
+  source.attention = {kind:'reply',id:'request',body:'private test'};
+  const tick = await probe();
+  assert.deepEqual(tick.alerts,{version:1,partial:false,items:[
+    {id:'a',runId:s.runId,wsId:'one',attentionId:'request',type:'attention'}]});
+  assert.ok(!tick.inbox && !JSON.stringify(tick).includes('private'));
+  source.attention.sentAt=Date.now();
+  assert.deepEqual((await probe()).alerts.items,[]);
+  source.attention=null;
+  const items=Array.from({length:160},(_,i)=>({...source,id:'item-'+i,runId:'run-'+i,
+    attention:{kind:'review',id:'report-'+i,at:i,note:'private'}}));
+  const limited=host.operations.alerts.call({host:{sessions:{list:()=>items}}});
+  assert(limited.partial && limited.items.length===128);
+  assert.equal(limited.items[0].attentionId,'report-159');
+  assert.equal(limited.items[0].type,'review');
+  assert(!JSON.stringify(limited).includes('private'));
   assert.equal((await access.list()).active,1);
   assert.equal((await full.call('pty:list')).length,2);
   await assert.rejects(full.call('local:setAccess',[{}]),/Not callable/);
@@ -87,6 +109,8 @@ test('terminal-only observers use a narrow protocol and can be revoked without s
   assert.equal(await closed,4003);
   const c = await open();
   assert.equal(c.remote.readOnly,true);
+  const restricted = await probe();
+  assert.ok(!restricted.alerts && !restricted.inbox);
   const call = (method,...args)=>c.call(method,args);
   const registry = await call('workspaces:list');
   assert.doesNotMatch(JSON.stringify(registry),/private/);

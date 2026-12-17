@@ -21,22 +21,24 @@ window.addWebPane=()=>{
  state.activeSocket?.onmessage({data:JSON.stringify({t:'ev',e:'views:changed',p:views})});
 };
 export async function initNative(){}
-export function socketFactory(url){
+export function socketFactory(url,_port,reason){
+  const sharing = reason === 'share';
+  let shareWorkspace;
   state.lastUrl=url;
   const socket={send(raw){
     const m=JSON.parse(raw);calls.push(m);
     const emit=o=>queueMicrotask(()=>socket.onmessage({data:JSON.stringify(o)}));
     if(m.t==='hello'){
       const server=url.includes('100.64.1.3');
-      if(m.role!=='probe')state.activeSocket=socket;
+      if(m.role!=='probe' && !sharing)state.activeSocket=socket;
       if(m.role==='probe' && server && state.offline){queueMicrotask(()=>socket.onerror({message:'offline'}));return;}
       const inbox=m.role==='probe' && m.inbox===1 && server ? {version:1,spaces:[{id:'work',name:'Work'}],sessions:[sessions[0]]}:null;
-      emit({t:'hello',v:1,role:'host',tote:version,device:server?'Test server':'Test host',inbox,readOnly:!!state.readOnly});return;
+      emit({t:'hello',v:1,role:'host',tote:version,device:server?'Test server':'Test host',inbox,shareInbox:state.legacyShare?undefined:1,alertWatch:state.legacyAlertHost?undefined:1,readOnly:!!state.readOnly});return;
     }
     let r=null;
     switch(m.m){
-      case 'workspaces:list':r={active:state.ws,list:[{id:'work',name:'Work'},{id:'second',name:'Second'},{id:'empty',name:'Empty'}]};break;
-      case 'workspaces:setActive':state.ws=m.a[0];if(state.ws==='second'&&!sessions.some(s=>s.id==='s3'))sessions.push({id:'s3',wsId:'second',title:'Second workspace',alive:true,cols:160,rows:83});r={id:state.ws};break;
+      case 'workspaces:list':r={active:shareWorkspace||state.ws,list:[{id:'work',name:'Work'},{id:'second',name:'Second'},{id:'empty',name:'Empty'}]};break;
+      case 'workspaces:setActive':if(sharing){shareWorkspace=m.a[0];r={id:shareWorkspace};break;}state.ws=m.a[0];if(state.ws==='second'&&!sessions.some(s=>s.id==='s3'))sessions.push({id:'s3',wsId:'second',title:'Second workspace',alive:true,cols:160,rows:83});r={id:state.ws};break;
       case 'device:diagnostics':r={format:'tote-diagnostics-v1',host:{version,state:'current'},terminals:sessions.map(s=>({id:s.id,host:{cols:s.cols,rows:s.rows},alive:true,controller:'another-viewer',data:'DO_NOT_EXPORT'})),events:[{code:'timeout',message:'DO_NOT_EXPORT'}]};break;
       case 'web:providers':r=[{id:'claude',name:'Claude'},{id:'dsh-local',name:'DSH'}];break;
       case 'web:open':window.addWebPane();r='web-tab';break;
@@ -112,7 +114,9 @@ export function socketFactory(url){
       }
       case 'workspace:transfer': {
         const req=m.a[0];
-        if (req.op==='download' || req.op==='upload') r={token:'fixture',size:req.size ?? 2};
+        if (sharing && state.interruptShare && req.op==='write') {queueMicrotask(()=>socket.onclose());return;}
+        if (sharing && state.collision && req.op==='upload') {emit({t:'ret',id:m.id,ok:false,e:'File already exists'});return;}
+        if (req.op==='download' || req.op==='upload') r={token:'fixture',size:req.path==='sample.pdf' && state.largePdf ? 40*1024**2 : req.size ?? 2};
         else if (req.op==='read') r='/wA=';
         else r=true;
         break;
@@ -130,7 +134,7 @@ export function socketFactory(url){
         const dir=name=>({type:'dir',name}), file=name=>({type:'file',name});
         const deep='Builds/Android/dist/one/two/three/four/five';
         let entries=[];
-        if (!directory) entries=[dir('Builds'),dir('Waiting'),file('notes.md'),...Array.from({length:30},(_,i)=>file('file-'+i+'.dat'))];
+        if (!directory) entries=[dir('Builds'),dir('Waiting'),file('notes.md'),file('sample.pdf'),...Array.from({length:30},(_,i)=>file('file-'+i+'.dat'))];
         else if (directory==='Builds/Android') entries=[dir('dist'),dir('empty'),file('.hidden')];
         else if (deep.startsWith(directory+'/')) entries=[dir(deep.slice(directory.length+1).split('/')[0])];
         else if (directory===deep) entries=[file('a'.repeat(90)+'.apk')];
@@ -174,6 +178,32 @@ export const Updater={
 
 export const Browser={open:async({url})=>{state.openedWeb=url;if(state.webFail)throw Error('Browser unavailable');}};
 
+export const Pdf = { async preview(req){
+  (state.pdf ||= []).push(req);
+  if(req.op==='open') return {id:'pdf'};
+  if(req.op==='page') {
+    const canvas=document.createElement('canvas');
+    canvas.width=600; canvas.height=900;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,600,900);ctx.fillStyle='#000';ctx.font='bold 28px sans-serif';
+    ctx.fillText('Offline PDF fixture '+(req.index+1),35,65);
+    return {pages:2,jpeg:canvas.toDataURL('image/jpeg').split(',')[1]};
+  }
+}};
+export const Share = {
+  async addListener(_event,cb) {
+    window.testShare=()=>{state.shareToken=crypto.randomUUID();cb({});};
+  },
+  async pending(){return {token:state.shareToken};},
+  async transfer(req){
+    if(req.token!==state.shareToken) throw Error('Expired');
+    (state.shareCalls ||= []).push(req);
+    if(req.op==='discard') state.shareToken=null;
+    if(req.op==='inspect') return {files:[{id:'one',name:'Brief.pdf',size:2},{id:'two',name:'Photo.png',size:-1}]};
+    if(req.op==='open') return {size:2};
+    if(req.op==='read') return {b64:'SGk='};
+  },
+};
 export const Files = { save: async req => { (state.fileSave ||= []).push(req); return req.op === 'open' ? {id:'sink'} : {saved:true}; } };
 export const Alerts={
   addListener:async(_,cb)=>{state.tapAlert=cb;},
@@ -181,6 +211,16 @@ export const Alerts={
   current:async()=>({granted:!!state.allowAlerts}),
   settings:async()=>{state.checkedAlerts=true;},
   show:async message=>{(state.alerts ||= []).push(message);return {granted:!!state.allowAlerts};},
+  async watch(req) {
+    (state.watchCalls ||= []).push(req);
+    if(req.op==='start') {
+      if(!state.allowAlerts) throw Error('Not allowed');
+      state.watching = {device:req.device,watching:true,remaining:3600000,seen:req.recent};
+    }
+    if(req.op==='stop') state.watching=null;
+    if(req.op==='sync' && state.watching) state.watchMuted=req.muted;
+    return state.watching || {watching:false};
+  },
   clear:async()=>{},
 };
 window.agentEvent=event=>{

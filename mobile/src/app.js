@@ -6,6 +6,7 @@ import { attachTerminalTouch } from './terminalTouch.js';
 import { createRecovery } from './draftRecovery.js';
 import { createPhoneChrome } from './phoneChrome.js';
 import { createNavigation } from './navigation.js';
+import { createIncoming } from './incoming.js';
 import { createFileBrowser } from './files.js';
 import { createPermissionChoice } from './permissionChoice.js';
 import { createInbox, requestLabel } from './inbox.js';
@@ -14,7 +15,7 @@ import { ComputerSearch } from './discovery.js';
 import { DeviceClient } from './client.js';
 import FileTransfer from '../../src/shared/fileTransfer.js';
 import { createAlerts } from './alerts.js';
-import { Alerts, Files, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
+import { Alerts, Files, Share, Drafts, Native, Updater, Speech, Discovery, Browser, initNative, socketFactory } from './native.js';
 import { webUrl } from './web.js';
 import RemoteWeb from '../../src/renderer/remoteWeb.js';
 import { tailnetAddress, portNumber, workspaceGroups, chooseSelection, draftKey, leaves } from './model.js';
@@ -61,7 +62,9 @@ let hostSizeSync = false;
 let term = null, termStream = null, terminalSession = null, ready = false, polling, refreshTimer, messageTimer;
 let discoveryInitialized = false, scanning = false, pendingProbes = 0, activeScan = null, discoveryTimer;
 const availability = new Map();
+const incoming = createIncoming({native:Share,socketFactory,devices:()=>devices,active:()=>!paused,notify});
 const inbox = createInbox(openDevice);
+let watchSupported = false, watchTimer;
 const alerts = createAlerts({
   native:Alerts,load,save,active:()=>!paused,
   open:(deviceId,intent)=>{
@@ -82,11 +85,23 @@ const alerts = createAlerts({
   changed:renderAlerts,
 });
 function renderAlerts() {
-  const {enabled,denied,supported} = alerts.status();
+  const {enabled,denied,supported,watch} = alerts.status();
   $('alerts-on').checked = enabled;
   $('alerts-status').textContent = !supported ? 'Notifications are unavailable on this viewer.' :
-    denied ? 'Notifications are blocked. The Inbox still works.' : enabled ? 'Alerts are on while Tote is active.' : 'Alerts are off.';
+    denied ? 'Notifications are blocked. The Inbox still works.' : !enabled ? 'Alerts are off.' :
+    watch ? 'Private alerts are on.' : 'Alerts are on while Tote is active.';
   $('alerts-settings').hidden = !denied;
+  $('background-checks').hidden = !enabled;
+  const target = devices.find(d=>d.id===watch?.device);
+  const canStart = enabled && selectedDevice && ready && watchSupported && !restricted;
+  const left = watch && Math.max(1,Math.ceil((watch.until-Date.now())/60000));
+  $('watch-info').textContent = watch ? 'Checking '+(target?.name||'one computer')+' for up to '+left+' more min. Android may delay checks.' :
+    !selectedDevice || !ready ? 'Connect to a computer to check for alerts while Tote is in the background.' :
+    restricted ? 'Background checks require full device access.' :
+    !watchSupported ? 'This computer needs an updated background host. You can keep using alerts while Tote is open.' :
+    'Check '+selectedDevice.name+' about every 30 seconds when you leave Tote. Android may delay checks. Stop anytime from the notification.';
+  $('watch-toggle').hidden = !watch && !canStart;
+  $('watch-toggle').textContent = watch ? 'Stop checking' : 'Check for 1 hour';
   const current = selectedDevice && pane?.kind==='term' && pane.session?.runId;
   $('alerts-mute').hidden = !current;
   if (current) {
@@ -96,7 +111,24 @@ function renderAlerts() {
 }
 $('open-alerts').onclick = $('home-alerts').onclick = () => {
   renderAlerts();
+  $('watch-error').hidden = true;
   $('phone-alerts').showModal();
+  alerts.refresh().catch(()=>{});
+  clearInterval(watchTimer);
+  watchTimer = setInterval(()=>{ if (!paused) alerts.refresh().catch(()=>{}); },30000);
+};
+$('phone-alerts').onclose = ()=>clearInterval(watchTimer);
+$('watch-toggle').onclick = async()=>{
+  const button = $('watch-toggle');
+  button.disabled=true;
+  $('watch-error').hidden=true;
+  try {
+    if (alerts.status().watch) await alerts.stop();
+    else if (watchSupported && ready && !restricted && selectedDevice) await alerts.start(selectedDevice);
+  } catch (error) {
+    $('watch-error').textContent = error.message;
+    $('watch-error').hidden=false;
+  } finally { button.disabled=false; renderAlerts(); }
 };
 $('alerts-close').onclick = ()=>$('phone-alerts').close();
 $('alerts-on').onchange = async()=>{
@@ -264,6 +296,7 @@ function options(id, values, selected) {
   if (selected != null && el.value !== selected) el.value = selected;
 }
 function renderDevices() {
+  incoming.refreshDevices();
   inbox.render(devices);
   $('devices').replaceChildren();
   for (const d of devices) {
@@ -305,6 +338,7 @@ function stopConnection() {
   fileBrowser.close();
   sharedPane?.dispose(); sharedPane = null; webProviders = [];
   connectionEpoch++; spaceEpoch++; refreshEpoch++; paneEpoch++; clearTimeout(reconnectTimer); clearInterval(polling);
+  watchSupported = false;
   const old = client; client = null; ready = false; busy = false; attached = null; old?.close(); controls();
 }
 function openDevice(device, intent = null) {
@@ -337,7 +371,7 @@ async function connect() {
       if (client !== c) return;
       if (connectedAt && Date.now() - connectedAt >= 30000) retry = 0;
       diagnosticLog.add('connection', error);
-      ready = false; attached = null; controls(); clearInterval(polling); banner(error.message);
+      ready = false; attached = null; controls(); renderAlerts(); clearInterval(polling); banner(error.message);
       scheduleReconnect();
     },
   });
@@ -345,6 +379,7 @@ async function connect() {
     const hello = await c.connect(device.address, device.port);
     if (epoch !== connectionEpoch) return;
     setRestricted(hello.readOnly === true);
+    watchSupported = !restricted && hello.alertWatch===1;
     $('version-notice').textContent = Updates.peer(hello, version).message;
     $('version-notice').hidden = !$('version-notice').textContent;
     hostVersions.set(device.id, Diagnostics.report({host:{version:hello.tote}}).host.version);
@@ -352,6 +387,7 @@ async function connect() {
     if (epoch !== connectionEpoch) return;
     webProviders = Array.isArray(catalog) ? catalog : [];
     ready = true; connectedAt = Date.now(); await refresh(true);
+    if (epoch===connectionEpoch) renderAlerts();
     if (epoch !== connectionEpoch) return;
     if (!restricted && restoreFiles && wsId === restoreFiles) {
       await showPane({id:'_files',kind:'files',title:'Files'});
@@ -1392,6 +1428,7 @@ $('updates-open').onclick = async () => {
 async function init() {
   renderDevices();
   await initNative();
+  await incoming.init().catch(()=>{});
   await recovery.init();
   await alerts.init().catch(()=>{});
   await Discovery.addListener('candidate', candidate => { if (candidate.scan === activeScan && scanning && !selectedDevice && !paused) search.add(candidate); });
@@ -1401,21 +1438,25 @@ async function init() {
   });
   discoveryInitialized = true; findComputers();
   await Speech.addListener('state', event => { if (!$('recording').open) return; $('recording-title').textContent = event.listening ? 'Recording…' : 'Transcribing…'; $('stop-voice').disabled = !event.listening; if (event.text) $('partial').textContent = event.text; });
-  await App.addListener('appStateChange', ({isActive})=>{
+  await App.addListener('appStateChange', async ({isActive})=>{
     paused = !isActive;
     if (paused) {
+      alerts.pause();
+      incoming.pause();
       inbox.pause(); inbox.render(devices); stopSearch(); cancelVoice(); rememberDraft();
       recovery.flush().catch(()=>{}); stopConnection();
     } else {
       const before = connectionEpoch;
-      alerts.resume();
+      incoming.resume().catch(()=>{});
+      await alerts.resume();
+      if (paused) return;
       if (alerts.status().enabled || alerts.status().denied) alerts.permission(false);
       if (connectionEpoch !== before) return;
       if (selectedDevice) connect(); else findComputers();
     }
   });
   await App.addListener('backButton', () => {
-    if (SessionName.back()) return;
+    if (incoming.back() || SessionName.back()) return;
     if (sessionPanel?.dialog.open) { sessionPanel.back(); return; }
     if ($('choice-dialog').open) permissionChoice.cancel();
     else if ($('phone-alerts').open) $('phone-alerts').close();

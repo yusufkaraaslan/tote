@@ -114,6 +114,15 @@
 </dialog>
 <div id="navigation" hidden><button id="nav-scrim" tabindex="-1" aria-label="Close navigation"></button><aside role="dialog" aria-modal="true" aria-labelledby="nav-title"><header><div><h2 id="nav-title">Workspaces</h2><small id="nav-device"></small></div><button id="nav-close" aria-label="Close navigation">×</button></header><nav id="navigation-list" aria-label="Workspaces, groups and panes"></nav><footer><button id="back">‹ Inbox &amp; computers</button></footer></aside></div>
 <div id="notice" role="status" hidden></div>
+<dialog id="incoming" class="sheet" aria-labelledby="incoming-title">
+  <div class="sheet-head"><h2 id="incoming-title">Share to Tote</h2></div>
+  <p class="muted">Choose files and check their names. Existing files stay in place. Up to 2 GiB per file.</p>
+  <ul id="incoming-files" aria-label="Shared files"></ul>
+  <label>Computer<select id="incoming-computer"></select></label>
+  <label>Workspace<select id="incoming-space"></select></label>
+  <p role="status" id="incoming-status"></p>
+  <div class="actions"><button id="incoming-cancel">Cancel</button><button class="primary" id="incoming-send" disabled>Upload to inbox</button></div>
+</dialog>
 <dialog id="upload-dialog" class="file-dialog" aria-labelledby="upload-title">
   <h2 id="upload-title">Where should the files go?</h2>
   <div id="upload-location"><button id="upload-parent" aria-label="Parent folder">↑</button><strong id="upload-target" aria-live="polite"></strong></div>
@@ -138,11 +147,16 @@
 <dialog id="phone-alerts" class="sheet" aria-labelledby="alerts-title">
   <div class="sheet-head"><h2 id="alerts-title">Notifications</h2><button id="alerts-close" class="icon" aria-label="Close notifications">×</button></div>
   <label class="draft-toggle"><input id="alerts-on" type="checkbox"> Private agent alerts</label>
-  <p class="muted">While Tote is open, show new requests and results from the connected computer or computers in your Inbox. No project names or messages appear in notifications.</p>
-  <p class="muted">When you leave Tote, checks pause. Reopen it to catch up. Tapping an alert opens the matching session and never approves an action.</p>
+  <p class="muted">Show new requests and results without project names or messages. Tapping opens the matching session. It never approves an action.</p>
   <p id="alerts-status" role="status"></p>
   <button id="alerts-settings" hidden>Android notification settings</button>
   <button id="alerts-mute" hidden>Mute this session</button>
+  <section id="background-checks" hidden>
+    <h3>While away</h3>
+    <p class="muted" id="watch-info"></p>
+    <button id="watch-toggle" hidden>Check for 1 hour</button>
+    <p id="watch-error" role="alert" hidden></p>
+  </section>
 </dialog>
 <dialog id="phone-close" class="sheet" aria-labelledby="phone-close-title">
   <h2 id="phone-close-title">Close terminal</h2>

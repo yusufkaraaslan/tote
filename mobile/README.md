@@ -73,13 +73,13 @@ A key tap sends just that shortcut. Your draft stays in place. Tapping writable 
 - Real xterm output and PTY input, screen replay, automatic reconnect, and foreground resume. Leaving the app detaches the viewer; host sessions keep running while Tote remains running.
 - **Name session** gives a running terminal a label visible to all connected viewers. Duplicate labels get a short identifier. **Hide on phone** keeps the terminal running and **Hidden terminals** reopens it. Use **Stop terminal…** only to end work for everyone. These actions leave desktop layouts alone.
 - **Drafts** lists unsent messages, even for a previous run. They stay in memory by default. **Keep terminal drafts for 24 hours** uses an Android Keystore key and encrypted, backup-excluded storage. Restore is manual. A message that may already have reached a terminal needs review before another send. Web fields and terminal output stay out of recovery.
-- **Inbox** shows requests first, keeps unavailable computers visible and opens an existing session without input. **Notifications** is optional, with generic alerts for new events observed while Tote is active. You can mute individual sessions. Backgrounding detaches the viewer.
+- **Inbox** shows requests first, keeps unavailable computers visible and opens an existing session without input. **Notifications** is optional. You can mute individual sessions and opt into [background checks](#sharing-files-and-checking-for-alerts). Backgrounding detaches the viewer.
 - **Tasks** and **Changes** use the connected host. Review the assignment, terminal snapshot and exact prompt before sending. Results and selected snippets can become a follow-up. Scheduling only sets the earliest start. See the [operator guide](../docs/operations.md).
 - **Search** finds text already held by the terminal, or files in the selected workspace. File content search is optional on local workspaces.
 - Desktop terminal dimensions preserved by default; the phone wraps parsed terminal text to its screen width. Disable **Wrap text** to use the original terminal grid with scrolling. Full-screen apps such as OpenCode use the grid automatically. Disable **Fit grid to width** to pan at normal text size. **Resize terminal** explicitly resizes the shared PTY and affects other viewers.
 - Updated hosts send terminal dimensions with replay and live output. Android applies them in parser order and follows desktop size changes without sending a resize back. Colors and styles are preserved in the wrapped reading view. Older hosts retain polling-based dimension updates; update the host and desktop viewers for synchronized sizing.
 - New terminals use host CLI profiles. Desktop Tote 0.5.7+ discovers them within a few seconds and places the same session in the workspace’s active desktop group, preserving its size and output. They remain under **Other terminals** while no updated desktop viewer is open. Mobile follows the session when it is placed and never writes `views.json`. Compatible older background hosts can keep running.
-- In **Files**, tap a folder to expand it, including nested build folders and hidden files. The phone loads one folder at a time. Large folders have a **Show more** button. Use the refresh arrow to see changes. Tap a file for a source or image preview, then use **‹ Files** or Android Back to return to the same spot. HTML is shown as source.
+- In **Files**, tap a folder to expand it, including nested build folders and hidden files. The phone loads one folder at a time. Large folders have a **Show more** button. Use the refresh arrow to see changes. Tap a file for a source, image or PDF preview, then use **‹ Files** or Android Back to return to the same spot. HTML is shown as source.
 - Tap the download arrow beside a file to save any file type, even without a preview. The arrow beside a folder saves a ZIP with subfolders, hidden files and empty folders. Android lets you choose where to save the completed download. ZIPs are built in private temporary storage on the phone. Allow enough space for staging and saving the result. Transfers support up to 2 GiB per file or per folder before compression. ZIPs are limited to 50,000 entries and 8 MiB of entry names. Links, special files and temporary transfer files are excluded.
 - **Upload** opens a destination picker. The current workspace or last opened folder is selected. Tap a folder to go inside, or **↑** to go up, then **Choose files** to open Android’s file picker. Existing files are never overwritten.
 - Full browsing and folder downloads require the 0.5.21 host or later. Hosts from 0.5.15 through 0.5.20 can transfer individual files using their limited tree. **Download by path** accepts a workspace-relative path such as `Builds/Android/game.apk` even when the file is missing from that list. The desktop updater keeps live terminals on the previous host until they finish.
@@ -87,7 +87,36 @@ A key tap sends just that shortcut. Your draft stays in place. Tapping writable 
 
 Select a web pane in the drawer, or use **⋮ → Work → Open web** to choose a provider from the connected computer. DSH opens a phone-sized browser view on the computer, with its own scrolling and drafts. Other providers show the computer’s live page. Tap to click, swipe to scroll, and use the text field and Enter button for keyboard input. Web sharing needs an updated computer host and an open Tote desktop window. The separate address field opens an Android browser tab with the phone’s own login.
 
-Use the desktop viewer for PDF previews, editing files in place, launching desktop apps and arranging groups. Voice input ends when the app goes into the background.
+Use the desktop viewer for editing files in place, launching desktop apps and arranging groups. Voice input ends when the app goes into the background.
+
+## Sharing files and checking for alerts
+
+Share-sheet uploads and background checks require full access on a computer running a 0.8.1 or newer host. Updating the desktop viewer leaves a busy host alone. When its sessions have finished the host can switch versions. The existing file picker and foreground alerts remain available with older compatible hosts.
+
+<p>
+  <img src="../docs/screenshots/phone-share.png" width="244" alt="Share to Tote with two files selected and a computer and workspace chosen">
+  <img src="../docs/screenshots/phone-alerts.png" width="244" alt="Notifications sheet with private alerts, a session mute button and optional one-hour checks">
+</p>
+
+### Share into a workspace
+
+1. In Photos, Files or another Android app, select up to 16 files, choose **Share** and tap **Tote**. The sender needs to grant temporary read access. Text-only messages and links are unsupported.
+2. Check the filenames. You can rename files here or clear individual checkboxes. Pick the **computer** and **workspace**, even if a terminal is already open.
+3. Choose **Upload to inbox**. Check the destination and progress. Each file is saved separately. Canceling or losing the connection keeps completed files. Check the inbox before sharing again. Existing files stay intact.
+
+The limit is 2 GiB per file. When the sending app cannot report a size, Tote measures the file after confirmation in private temporary storage with a 64 MiB limit. An idle share expires after 15 minutes. The phone keeps no permanent file grants.
+
+### Read a PDF
+
+Open **Files** and tap a PDF up to 32 MiB and 1,000 pages. Use **Previous**, **Next**, **Zoom** and **Fit**. The phone renders one page image at a time in an isolated Android process. Scripts and links are inactive. **Back** closes the preview. The download arrow still saves a copy through Android, including documents that cannot be previewed.
+
+### Get private alerts while away
+
+1. Connect to the computer you want to check. Choose **⋮ → Phone → Notifications**, enable **Private agent alerts** and allow notifications in Android.
+2. Choose **Check for 1 hour**. One visible notification remains while checks are on. Tap **Stop** there, or **Stop checking** inside Tote, to finish early.
+3. Tap an agent notification to open the matching live request or result. You still review and send every response. Project names, messages and file contents stay out of alerts.
+
+While Tote is in the background the phone asks for new events about every 30 seconds. Android power limits, loss of Tailscale connectivity or a closed host can delay or prevent alerts. Swiping away Tote, stopping the service, revoking permission or reaching the time limit ends checks. There is no automatic restart. Open **Inbox** to catch up. If notifications are blocked you can still use Inbox.
 
 ## Updates
 
@@ -120,12 +149,21 @@ cd mobile/android
 
 The mobile protocol tests use the real `DeviceServer` and headless session mirror over loopback. They check reconnect replay, disconnect survival, host allow-list enforcement, parsing acknowledgements, slow-reader overload, pending-call limits, native-send failure and no automatic resize/input retry. UI tests exercise group switching, separate drafts, voice stop/cancel, keyboard focus requests, reconnection, literal file rendering, new terminals and narrow-screen layout. Native Java tests check the Tailscale address boundary and native-to-WebView queue accounting. See [connection limits and recovery](../docs/device-transport.md).
 
-Physical-phone checks still matter: Tailscale authorization, microphone service availability, Turkish/other language dictation, soft keyboard resizing, long scrollback, alternate-screen TUIs, and background/foreground recovery. Desktop renderer tests cannot establish these Android-specific behaviors.
+For native sharing, PDF isolation, notification permission, stopping the service and Android Keystore recovery across process death, use a fresh, fully booted disposable emulator. Select it explicitly with the serial shown by `adb devices`. The script refuses installed copies. Its fixture shares only two test bytes, grants notification permission to the debug app and stops that test process between recovery phases. CI builds the instrumentation APK and runs JVM tests. Run this extra check on API 33 and 35.
+
+```sh
+npm run mobile:build
+(cd mobile/android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
+TOTE_ADB_SERIAL=emulator-5554 node mobile/scripts/verify-companion.mjs
+```
+
+Physical-phone checks still matter for Tailscale authorization, microphone service availability, Turkish/other language dictation, soft keyboard resizing, long scrollback, alternate-screen TUIs, and background/foreground recovery. Desktop renderer tests cannot establish these Android-specific behaviors.
 
 ## Code map
 
 - `src/inbox.js`, `src/alerts.js` and `src/permissionChoice.js` handle attention, generic notifications and one-time permission reviews.
-- `src/draftRecovery.js` and `ToteDraftsPlugin.java` manage protected drafts. `ToteAlertsPlugin.java` owns Android notification permission and tap handling.
+- `src/draftRecovery.js` and `ToteDraftsPlugin.java` manage protected drafts. `ToteAlertsPlugin.java` owns Android notification permission and tap handling. `ToteAlertService.java`, `AlertProbe.java` and `AttentionLedger.java` handle the temporary checks and deduplication.
+- `src/incoming.js` and `ToteSharePlugin.java` review shared files and read granted streams. `src/pdf.js`, `TotePdfPlugin.java` and `PdfPageService.java` render bounded page images.
 - `../src/shared/` holds the task board, file review, search and session naming interfaces for both viewers.
 
 - `src/client.js`: transport-independent protocol client.

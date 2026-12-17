@@ -9,7 +9,8 @@ module.exports = async function testFiles({win,run,until}) {
   const branch = path => '[data-path="'+path+'"]';
   const download = path => branch(path)+' .file-download';
   const treeCalls = 'testCalls.filter(c=>c.m==="workspace:tree")';
-  const transfers = 'testCalls.filter(c=>c.m==="workspace:transfer").map(c=>c.a[0])';
+  const startAt = await run('testCalls.length');
+  const transfers = 'testCalls.slice('+startAt+').filter(c=>c.m==="workspace:transfer").map(c=>c.a[0])';
   const done = 'testState.fileSave?.some(req=>req.op==="finish")';
   const selectFile = async () => {
     const finished = await run(transfers+'.filter(r=>r.op==="finish").length');
@@ -54,6 +55,23 @@ module.exports = async function testFiles({win,run,until}) {
   assert.equal(await run(el('#file-content')+'.scrollTop'),position);
   assert.equal(await run(treeCalls+'.length'),1,'returning from a preview keeps the list');
   await run(el('#file-content')+'.scrollTop=0');
+  await click(branch('sample.pdf')+' .file');
+  await until('!!'+el('.pdf-stage img'));
+  assert.equal(await run(el('.pdf-controls span')+'.textContent'),'1 / 2');
+  assert.equal(await run('testState.pdf.find(r=>r.op==="write").b64'),'/wA=');
+  await click('.pdf-controls button:nth-of-type(2)');
+  await until(el('.pdf-controls span')+'.textContent==="2 / 2"');
+  await click('.pdf-controls button:last-child');
+  assert(await run('!!'+el('.pdf-stage.pdf-large')));
+  assert(await checkWidth(),'PDF zoom scrolls inside the preview');
+  await run('window.backButton()');
+  await until('testState.pdf.at(-1).op==="close"');
+  await run('testState.largePdf=true');
+  await click(branch('sample.pdf')+' .file');
+  await until(el('#file-preview')+'.textContent.includes("32 MiB")');
+  assert.equal(await run('testState.pdf.filter(r=>r.op==="open").length'),1);
+  await until(transfers+'.at(-1).op==="abort"');
+  await run('testState.largePdf=false;window.backButton()');
   await click('#upload-root');
   await until(el('#upload-folders .folder')+'!==null');
   assert.equal(await run(el('#upload-target')+'.textContent'),'Work');

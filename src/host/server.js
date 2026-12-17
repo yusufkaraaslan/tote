@@ -120,7 +120,12 @@ class DeviceServer {
         // An authenticated probe never becomes a viewer or arms a watcher.
         if (msg.role === 'probe') {
           const hello = P.hello('host', this.device, this.tote);
-          if (msg.inbox === 1 && this.allowedMethod('ops:snapshot') && this.host.operations) {
+          if (msg.alerts === 1) {
+            if (!readOnly && this.allowedMethod('ops:snapshot') && this.host.operations?.alerts) {
+              try { hello.alerts = this.host.operations.alerts(); }
+              catch { /* Mark this check unavailable without leaking other metadata. */ }
+            }
+          } else if (msg.inbox === 1 && this.allowedMethod('ops:snapshot') && this.host.operations) {
             try { hello.inbox = this.host.operations.preview(readOnly); }
             catch { /* keep discovery working, mark the preview unavailable */ }
           }
@@ -132,7 +137,10 @@ class DeviceServer {
         vid = this.instance + ':r' + (++this.seq) + ':' + (auth.name || 'device');
         peer.connected = true;
         this.host.addViewer({ id: vid, readOnly, send: (e, p) => send({ t: 'ev', e, p }) });
-        return send({ ...P.hello('host', this.device, this.tote), ...(readOnly ? {readOnly:true} : {}), ...(transport.flow ? { flow: 1 } : {}) });
+        return send({ ...P.hello('host', this.device, this.tote), ...(readOnly ? {readOnly:true} :
+          this.allowedMethod('ops:snapshot') && this.host.operations?.alerts ? {alertWatch:1} : {}),
+          ...(!readOnly && this.allowedMethod('workspace:transfer') ? {shareInbox:1} : {}),
+          ...(transport.flow ? { flow: 1 } : {}) });
       }
       if (msg.t === 'ack') { if (transport.flow) transport.ack(msg.seq); return; }
       if (msg.t !== 'call') return;

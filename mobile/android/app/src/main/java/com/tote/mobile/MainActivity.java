@@ -10,6 +10,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ToteAlertsPlugin.class);
         registerPlugin(ToteDraftsPlugin.class);
         registerPlugin(ToteFilesPlugin.class);
+        registerPlugin(ToteSharePlugin.class);
+        registerPlugin(TotePdfPlugin.class);
+        if (savedInstanceState != null && ToteSharePlugin.isShare(getIntent())) {
+            // Activity recreation cannot resubmit an earlier sharing intent.
+            setIntent(new android.content.Intent(this, MainActivity.class));
+        }
         registerPlugin(ToteUpdaterPlugin.class);
         registerPlugin(ToteSpeechPlugin.class);
         registerPlugin(ToteDiscoveryPlugin.class);

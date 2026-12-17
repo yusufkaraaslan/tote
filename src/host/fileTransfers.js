@@ -115,6 +115,8 @@ class FileTransfers {
       if (job) throw Error('Another file transfer is active');
       const space = this.workspace.space(req.wsId);
       if (!space || ctx.wsId !== req.wsId) throw Error('Selected workspace changed');
+      if (req.expected && !['id','name','host','path','rootVersion'].every(k=>space[k] === req.expected[k]))
+        throw Error('Workspace folder changed. Select it again.');
       job = {viewer, token:randomUUID(), direction:req.op, space, offset:0, size:0};
       this.active.set(viewer, job);
     } else if (!job || job.token !== req.token || job.closed) throw Error('Transfer expired or connection changed');

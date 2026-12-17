@@ -44,7 +44,7 @@
       try {
         for (let offset = 0; offset < file.size; offset += chunkBytes) {
           progress(job, 'Uploading', file.name, file.size, offset, destination);
-          const b64 = await encode(file.slice(offset, offset + chunkBytes));
+          const b64 = file.readChunk ? await file.readChunk(offset) : await encode(file.slice(offset, offset + chunkBytes));
           check(job);
           await call({op:'write',token,offset,b64});
         }
@@ -88,6 +88,24 @@
         check(job);
         notify('Uploaded to ' + destination);
         return paths;
+      });
+    }
+    // Android share sources can be streams. Start each source once, and
+    // refuse collisions instead of attempting to seek back or replay bytes.
+    function receive(context, sources) {
+      return run(context, async (call,job) => {
+        for (const source of sources) {
+          check(job);
+          if (!source.name || /[\\/]/.test(source.name)) throw Error('Invalid file name');
+          status('Opening '+source.name,true);
+          const file = await source.open();
+          try {
+            if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > maxBytes) throw Error('Invalid file size');
+            await uploadOne(call,job,context,{...file,name:source.name},'inbox/'+source.name,context.label,true);
+            refresh(context,'inbox',source);
+          } finally { await file.close(); }
+        }
+        return true;
       });
     }
     function pick(folder = '') {
@@ -157,7 +175,7 @@
     function drop(files, root) {
       return uploadFiles({...scope(), root}, 'inbox', files, true);
     }
-    return {pick,download,cancel,drop};
+    return {pick,download,cancel,drop,receive};
   }
 
   const api = {chunkBytes,maxBytes,relative,actions};

@@ -74,7 +74,19 @@ app.whenReady().then(async()=>{
   await until("!document.querySelector('#alerts-on').checked && document.querySelector('#alerts-status').textContent.includes('blocked')");
   await run("testState.allowAlerts=true;document.querySelector('#alerts-on').click()");
   await until("document.querySelector('#alerts-on').checked && !document.querySelector('#alerts-on').disabled");
+  assert.equal(await run("testState.watchCalls.some(c=>c.op==='start')"),false);
+  await until("!document.querySelector('#watch-toggle').hidden");
+  if (process.env.TOTE_UI_EVIDENCE) {
+    win.showInactive(); await new Promise(r=>setTimeout(r,240));
+    fs.writeFileSync(path.join(process.env.TOTE_UI_EVIDENCE,'phone-alerts.png'),(await win.webContents.capturePage()).toPNG());
+    win.hide();
+  }
+  await run("document.querySelector('#watch-toggle').click()");
+  await until("testState.watching?.watching && document.querySelector('#watch-toggle').textContent==='Stop checking'");
+  assert.deepEqual(await run("Object.keys(testState.watchCalls.find(c=>c.op==='start')).sort()"),['address','device','muted','op','port','recent']);
+  assert(await run("testState.watching.seen.includes('run-s1:question-a')"));
   await run("document.querySelector('#alerts-mute').click();document.querySelector('#alerts-close').click();agentEvent({kind:'reply',id:'silent'});document.querySelector('#refresh').click()");
+  await until("testState.watchMuted?.includes('run-s1')");
   await new Promise(r=>setTimeout(r,140));
   assert.equal(await run("testState.alerts?.length||0"),0);
   await run("document.querySelector('#open-alerts').click();document.querySelector('#alerts-mute').click();document.querySelector('#alerts-close').click();agentEvent({kind:'review',id:'next-review'});document.querySelector('#refresh').click()");
@@ -87,7 +99,17 @@ app.whenReady().then(async()=>{
   await until("document.querySelector('#workspace').dataset.group==='build' && document.querySelector('#workspace').dataset.ready==='true'");
   assert.equal(await run("testState.alerts.length"),1);
   assert.equal(await run("testCalls.some(c=>['pty:submit','pty:write','pty:resize','ops:action'].includes(c.m))"),false);
+  // A native background notification lands while the WebView is paused.
+  // Reconnect to the exact session, avoiding a duplicate or any input.
+  await select('groups','review');
+  await until("document.querySelector('#workspace').dataset.group==='review'");
+  await run("window.appStateChange({isActive:false});agentEvent({kind:'reply',id:'away'});testState.watching.seen.push('run-s1:away');testState.tapAlert({device:testState.watching.device,destination:{id:'s1',wsId:'work',runId:'run-s1',attentionId:'away'}})");
+  await run("window.appStateChange({isActive:true})");
+  await until("document.querySelector('#workspace').dataset.group==='build' && document.querySelector('#workspace').dataset.ready==='true'");
+  assert.equal(await run("testState.alerts.length"),1);
+  assert.equal(await run("testCalls.some(c=>['pty:submit','pty:write','pty:resize','ops:action','pty:choice'].includes(c.m))"),false);
   await run("document.querySelector('#open-alerts').click();document.querySelector('#alerts-on').click();document.querySelector('#alerts-close').click();agentEvent({kind:'reply',id:'question-a'});document.querySelector('#refresh').click()");
+  await until("!testState.watching");
   await until("document.querySelector('#request-status').textContent.includes('Needs reply')");
   await run("document.querySelector('#draft').value='Keep this unsent draft';document.querySelector('#draft').dispatchEvent(new Event('input'));document.querySelector('#open-web').click()");
   await run("document.querySelector('#web-url').value='http://127.0.0.1:3080';document.querySelector('#web-form').requestSubmit()");
@@ -327,6 +349,7 @@ app.whenReady().then(async()=>{
   assert.equal(await run("document.querySelector('#draft').value"),'offline draft');
   assert.equal(await run("testCalls.filter(c=>['pty:write','pty:submit'].includes(c.m)).length"),1,'no input replay');
   assert.equal(await run("testCalls.filter(c=>c.m==='pty:resize'||c.m==='views:save').length"),0);
+  await require('./incoming-ui.cjs')({win,run,until});
   await require('./files-ui.cjs')({win,run,until});
   await select('groups','review');await until("!document.querySelector('#terminal-scroll').hidden");
   assert(await run("document.querySelector('#stage').clientHeight/document.querySelector('#workspace').clientHeight>.65"),'terminal has most of the screen');

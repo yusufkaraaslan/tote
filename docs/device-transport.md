@@ -61,6 +61,28 @@ before sending again. Calls rejected locally by the pending-call or outgoing
 buffer limit are not sent. Host overload closes the connection and rejects
 outstanding callers rather than building an unlimited request queue.
 
+## Android file sharing and alerts
+
+A full-control Android viewer can negotiate two independent capabilities in
+the host hello. Neither changes the protocol version or the existing file
+picker. A terminal-only viewer gets neither capability.
+
+- `shareInbox: 1` enables a separate, short-lived viewer for Android shares.
+  It sets only its own workspace with `forUpload: true`, checks the selected
+  directory identity before each upload and uses the existing exclusive
+  inbox transfer with 256 KiB chunks. A changed root, cancellation or a lost
+  connection stops the batch. No reconnect handler can retry a share.
+- `alertWatch: 1` allows a person to start checks on one computer for up to
+  an hour. When the app is away, a foreground service sends a single
+  `role: "probe"` hello with `alerts: 1` per check. Each connection must pass
+  normal owner and role checks. The response carries up to 128 events
+  within a 48 KiB item budget, newest first. Each item contains only the
+  workspace, session, run and attention IDs plus a generic category.
+  The host closes the probe without registering a viewer, subscribing to
+  output or accepting commands. Missing or partial results must not clear
+  pending notifications. Tapping a notification still needs a current
+  matching run and attention event to open it.
+
 ## Compatibility and verification
 
 Older viewers do not receive sequence fields or need application acknowledgements.

@@ -117,7 +117,7 @@ jobs:
       - run: npm run mobile:build
       - name: Build APK and run native checks
         working-directory: mobile/android
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug :app:assembleDebugAndroidTest
       - name: Rehearse production signing with disposable keys
         run: npm run test:android-signing
       - name: Upload native reports

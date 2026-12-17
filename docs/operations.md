@@ -67,7 +67,9 @@ For event-enabled Codex sessions, Tote uses the [independent CLI mode](https://d
 
 Desktop collects the local computer and hosts opened in that window. Android verifies computers in the foreground. On the home screen it can show a bounded preview of up to 128 sessions per reachable computer, with requests first. Open a computer for its complete listing. Name and status metadata stay out of system notification text.
 
-**Notifications** are optional. Desktop can alert you to new requests, results and due tasks while a viewer is open. Android reports events it observes while the app is active. It detaches when backgrounded. The first snapshot establishes a baseline. For older requests, look in Inbox. Mute a session from its desktop title menu or from Android **Notifications**.
+**Notifications** are optional. Desktop can alert you to new requests, results and due tasks while a viewer is open. Android shows new events while the app is open. Its viewer disconnects when you leave. The first snapshot establishes a baseline. For older requests, look in Inbox. Mute a session from its desktop title menu or from Android **Notifications**.
+
+On Android, connect to one computer with full access and choose **Phone → Notifications → Private agent alerts → Check for 1 hour**. A persistent Android notification lets you stop early. During that hour, Tote checks only that computer while the viewer is in the background. The host verifies the phone on each connection. It returns session and event identifiers with a generic category. There is no terminal attachment or input. A tap opens the matching session only after checking the current workspace, run and event. If the phone was offline or Android delayed delivery, open **Inbox** to catch up. See [Android alerts and files](../mobile/README.md#sharing-files-and-checking-for-alerts).
 
 ## Answer from Android
 

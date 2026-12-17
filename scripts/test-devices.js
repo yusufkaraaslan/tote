@@ -929,6 +929,29 @@ describe('transfers', () => {
     } finally { sink.close('desktop'); h.cleanup(); }
   });
 
+  test('a share viewer selects only its own inbox and checks the reviewed folder before opening it', async () => {
+    const h = hostHarness();
+    for (const id of ['phone','share']) h.host.addViewer({id,send(){}});
+    const call = (method,...args) => h.host.call(method,'share',args);
+    try {
+      const expected = (await call('workspaces:list')).list.find(w=>w.id==='b');
+      await call('workspaces:setActive','b',{forUpload:true});
+      assert.equal((await call('workspaces:list')).active,'b');
+      assert.equal((await h.host.call('workspaces:list','phone',[])).active,'a');
+      assert.equal(h.wm.activeId(),'a');
+      const upload = {op:'upload',wsId:'b',path:'inbox/hello.txt',size:0,expected};
+      const {token} = await call('workspace:transfer',upload);
+      await call('workspace:transfer',{op:'finish',token,offset:0});
+      assert.equal(fs.statSync(path.join(h.tmp,'two','inbox','hello.txt')).size,0);
+      assert.equal(fs.existsSync(path.join(h.tmp,'one','inbox','hello.txt')),false);
+      const other = path.join(h.tmp,'new-root');
+      fs.mkdirSync(other);
+      await h.host.call('workspaces:setPathTo','phone',['b',other]);
+      await assert.rejects(call('workspace:transfer',upload),/folder changed/);
+      assert.equal(fs.existsSync(path.join(other,'inbox','hello.txt')),false);
+    } finally { h.cleanup(); }
+  });
+
   test('incomplete transfers, changed files and competing destinations fail cleanly', async () => {
     const h = hostHarness(), root = path.join(h.tmp,'one');
     for (const id of ['v','other']) h.host.addViewer({id,send(){}});

@@ -56,6 +56,8 @@
     add('Command','Open Inbox','Agent requests and activity',() => center.open());
     if (window.Tasks) add('Command','New task','Plan work and assign an agent',() => window.Tasks.create());
     if (!state.device?.readOnly) {
+      if (!state.deviceDown && window.TeamTemplates)
+        add('Command','Workspace templates','Save a layout or add a team',()=>{ close(); TeamTemplates.open(); });
       add('Command','Review changes','Saved workspace files and Git diffs',() => center.review());
       add('Command','Search files','Find a path or text',() => show('files'));
       add('Command','New terminal','Start an agent or a shell',() => { close(); $('#btn-new-term').click(); });

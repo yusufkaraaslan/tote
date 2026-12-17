@@ -80,6 +80,8 @@ jobs:
         run: xvfb-run -a npm run test:background-ui
       - name: Window and conversation recovery after a host restart
         run: xvfb-run -a npm run test:continuity-ui
+      - name: Workspace templates, launches and workflow review
+        run: xvfb-run -a npm run test:templates-ui
       - name: Mobile navigation, reading and speech draft
         run: xvfb-run -a npm run test:mobile-ui
       - name: Phone input, replay and cleanup with two isolated Bash terminals

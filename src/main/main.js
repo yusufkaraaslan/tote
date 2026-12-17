@@ -973,6 +973,7 @@ ipcMain.handle('devices:open', (e) => {
 // --- IPC: config ------------------------------------------------------------------------
 
 ipcMain.handle('config:getProviders', () => configStore.getProviders());
+ipcMain.handle('desktop:templates', (_e,request) => require('./templateLibrary').call(configStore,request));
 ipcMain.handle('config:saveProviders', (e, list) => {
   configStore.saveProviders(list);
   setupAllProviderSessions();

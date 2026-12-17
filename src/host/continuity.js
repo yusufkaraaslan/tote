@@ -80,7 +80,7 @@ class Continuity {
 
   // This is called synchronously with spawn, after any SSH connection wait.
   // A lost receipt must never leave two usable launch tickets for one run.
-  launch({sid,profile,space,cols,rows,signals,command}, previous, spawn) {
+  launch({sid,profile,space,cols,rows,signals,command,role}, previous, spawn) {
     if (this.stopping || this.rows.some(r => r.id === sid)) throw changed();
     const runId = randomUUID();
     if (!this.enabled || !Data.line(profile.id) || !Data.line(space.id)) {
@@ -89,7 +89,7 @@ class Continuity {
     }
     const prior = previous?.row;
     const row = {
-      id:sid, runId, wsId:space.id, profileId:profile.id, title:prior?.title ||
+      id:sid, runId, wsId:space.id, profileId:profile.id, title:prior?.title || role ||
         (Data.line(profile.name) ? profile.name : profile.id),
       scope:scope(space), profile:Data.fingerprint(profile), at:Date.now(), state:'open',
       cols:Data.size(cols) ? cols : 80, rows:Data.size(rows) ? rows : 24,

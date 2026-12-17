@@ -21,6 +21,23 @@ Imagine you have five sessions across two computers. One agent is changing a gam
 
 The examples show the actual interfaces with disposable host data. A project can also use ordinary shell sessions, manual review flags and unassigned tasks.
 
+## Workspace templates
+
+Use **Workspace templates** beside **Spaces** on desktop. It also appears in **Search**, the empty group screen and the right-click menu of a workspace. Choose the computer in the sidebar first. Templates need full access and a host running 0.8.0 or later. If an older host has live terminals, let them finish before the host upgrades.
+
+1. Choose **Development team** for a build group with Claude Code and Codex and a separate reviewer beside `README.md`. Choose **Research team** to collect sources with ChatGPT, write with Claude and check claims with Gemini.
+2. Pick a destination and check the highlighted issues. A missing document, provider or command is disabled. Connect an SSH workspace first. Open custom commands and providers that need a local service manually.
+3. Select the panes you want. Terminals start unchecked. Each selected terminal gets a new session in the destination folder. Opening a web pane uses your provider account on the viewing computer. A role label gives the pane a purpose without sending instructions.
+4. Optionally choose a workflow. Read its steps, then add the groups. The steps wait in **Tasks**, unassigned. Choose the recipient and review each send there. If a terminal fails to start, check **Sessions** before trying again. Tote skips the workflow when a launch fails.
+
+![Choosing two new Codex sessions and reviewing the Ship a fix workflow](screenshots/workspace-templates.png)
+
+**Save current workspace** captures all nonempty groups in the active space. Choose a name, optionally label each role and change the tools. **Duplicate** makes a separate copy of a starter or saved setup. **Edit** updates the saved version for future use. Deleting a template leaves your files, groups and sessions alone.
+
+Templates keep group names, split positions, tool IDs and portable document paths relative to the project folder. A path like `docs/brief.md` opens the destination project's file. Credentials, chat links, terminal input and output, saved commands, unsaved edits and task content stay out of the template. Use neutral names and paths. The selected host sees the plan you preview. You can store up to 64 templates with 12 groups, 48 panes and 12 terminals each.
+
+An expired preview or a change to the destination, tools or workflow can block a launch. Review again after checking the destination. If you lose the connection during a launch, check **Sessions** and **Tasks** on that computer before opening another copy. Android can follow sessions and groups created on desktop.
+
 ## Get reliable status
 
 On the computer running the CLI, open **Settings → Operations → Agent events on this computer**. Enable it before starting a new local agent on Linux or macOS. Open **Set up Claude Code and Codex** for the commands in this build.
@@ -101,6 +118,7 @@ Use **Ctrl/Cmd+Shift+K** for jump and file search, **Ctrl/Cmd+Shift+F** for term
 | Session names and attention | Live metadata visible to people with access to terminal output. Attention ends with the run. The recovery index can retain a copy of a session name. |
 | Terminal recovery | The selected host’s `config/session-recovery.json` stores bounded metadata including names and linked conversation IDs. Full-access viewers can review entries. Turn this off on the host under **Settings → Recovery**. |
 | Desktop startup | `config/desktop-session.json` stores per-window placement, workspace and selection, plus optional supported web conversation paths. This file stays on the viewer. |
+| Workspace templates | The viewing computer’s `config/workspace-templates.json` and its previous distinct backup. Preview sends the selected layout to the chosen host. |
 | Task details, selected context, results, history and workflow templates | The selected computer’s `config/tasks.json` and its previous distinct backup. These are ordinary JSON files. Keep secrets out. Full-access viewers can read them. The host holds up to 500 tasks and 50 workflows within 4 MiB. Delete closed work you no longer need. |
 | Unsaved desktop documents | In memory by default. **Settings → Recovery → Protect unsaved documents** keeps optional encrypted copies on this viewer, including for remote documents. A secure OS keyring is required. Allow up to 32 drafts, 1 MiB per document and a 12 MiB encoded storage limit. Compare the saved file before restoring. |
 | Android terminal drafts | In memory by default. **Drafts → Keep terminal drafts for 24 hours** uses protected storage on this phone. A limit of 64 drafts and 1 MiB total applies. Review and restore deliberately. Copy or discard a previous session’s draft separately. |

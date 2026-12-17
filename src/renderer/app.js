@@ -121,6 +121,7 @@ function renderWorkspaceSwitcher() {
       }
       menu.appendChild(ctxItem('copy path', () => tote.writeClipboardText(
         isRemote(w) ? w.host + ':' + w.path : w.path)));
+      menu.appendChild(ctxItem('workspace templates…', () => TeamTemplates.open(w.id)));
       menu.appendChild(ctxItem('rename…', () => renameWorkspace(w)));
       menu.appendChild(ctxItem('change folder…', () => changeWorkspaceFolder(w)));
       if (w.temp) {
@@ -2502,17 +2503,20 @@ $('#terminal-copy').onkeydown = e => e.stopPropagation();
 // which names the session -- is in the tree from that moment on. `place:
 // false` builds the pane for a leaf that is already in the tree: a session
 // some other window (or an earlier load of this one) started.
-function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.active, place = true } = {}) {
-  const pane = paneShell(paneKey({kind:'term', ref:sid}), title);
-
-  const term = new Terminal({
+function terminalOptions() {
+  return {
     fontFamily: '"SF Mono", Menlo, Consolas, monospace',
     fontSize: 13,
     scrollback: 5000, // Match the host mirror and Android viewer.
     screenReaderMode:!!state.settings.terminalReader,
     cursorBlink: true,
     theme: XTERM_THEME,
-  });
+  };
+}
+
+function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.active, place = true } = {}) {
+  const pane = paneShell(paneKey({kind:'term', ref:sid}), title);
+  const term = new Terminal(terminalOptions());
   let fit = null;
   if (Fit) {
     fit = new Fit();

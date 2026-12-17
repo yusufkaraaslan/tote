@@ -70,6 +70,9 @@ Choose how your windows reopen under **Settings → Recovery**.
   this window. Select a request to go to its original terminal. Right-click a
   terminal header and choose **Name session…** to distinguish two runs of the
   same CLI. Offline rows show the last known state.
+- **Workspace templates** adds a development or research team to a project.
+  [Save a layout](docs/operations.md#workspace-templates), choose the terminals
+  to start and optionally queue a workflow. Find Templates beside **Spaces**.
 - **Tasks** holds a queue on each computer. Assign a live agent, set an earliest
   start time or prepare a reusable workflow. Review the exact message before
   sending it. You mark work done and choose what to share in a handoff.

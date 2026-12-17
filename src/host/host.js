@@ -58,6 +58,7 @@ class Host {
     this.sessions.continuity = this.continuity;
     this.operations = new Operations(this);
     this.tasks = new Tasks(this);
+    this.templates = new (require('./templates').Templates)(this);
     this.search = new (require('./search').WorkspaceSearch)();
     this.methods = methods(this);
     this.fileTransfers = new (require('./fileTransfers').FileTransfers)(workspace);
@@ -80,6 +81,7 @@ class Host {
     this.uploads.drop(id);
     this.search.cancel(id);
     this.tasks.cancel(id);
+    this.templates.cancel(id);
     this.webPanes.remove(id);
     this.sessions.detachAll(id);
     this.viewers.delete(id);
@@ -202,6 +204,14 @@ class Host {
     const conn = W.isRemote(space) ? W.conn(space) : null;
     if (conn && conn.state !== 'up' && !(await conn.silentConnect()))
       throw Error(`${conn.host}: ${conn.message} — use the connect button in the files pane`);
+    return this.launch(ctx,{sid,cols,rows},profile,space,conn,previous);
+  }
+
+  // Keep the final folder check and spawn synchronous. A template batch has
+  // already verified the connection, profile and sizes before its layout CAS.
+  launch(ctx,{sid,cols,rows},profile,space,conn,previous) {
+    const {cfg,workspace:W} = this;
+    const V = W.scoped(space.id), profileId = profile.id;
     const cwd = V.localCwd();
     if (scope(W.space(space.id)) !== scope(space))
       throw Error('The workspace changed. Check the folder and start the terminal again.');
@@ -213,16 +223,16 @@ class Host {
     let run;
     try {
       const command = signals?.profile || {...profile,args:[...(profile.args || []),...extra]};
-      run = this.continuity.launch({sid,profile,space,cols,rows,signals,command},previous,
+      run = this.continuity.launch({sid,profile,space,cols,rows,signals,command,role:ctx.templateRole},previous,
         ({runId,identity,command,title}) => {
           const {file,args} = shellCommand(command,conn);
           return this.sessions.spawn({
             sid,runId,signals,identity,
-            meta:{kind:'agent',wsId:space.id,title:title || profile.name,profileTitle:profile.name,
+            meta:{kind:'agent',wsId:space.id,title:title || ctx.templateRole || profile.name,profileTitle:profile.name,
               profileId:profile.id,signalsUnavailable,taskInput:knownProfile(profile),taskScope:scope(space),
               cwd:conn ? conn.root : cwd,host:conn ? conn.host : null},
             spec:{file,args,cwd,cols,rows,signalFile:signals?.file},
-            viewerId:previous ? null : ctx.viewer.id,
+            viewerId:previous || ctx.template ? null : ctx.viewer.id,
           });
         });
     } catch (error) { signals?.close(); throw error; }
@@ -459,6 +469,7 @@ function methods(host) {
     'pty:available': () => host.ptys.available(),
     'pty:spawn': (ctx, options) => host.startAgent(ctx,options),
     'ops:continuity': (ctx, request) => host.continuity.call(ctx,request),
+    'ops:templates': (ctx, request) => host.templates.call(ctx,request),
     'ops:snapshot': ctx => host.operations.snapshot(ctx),
     'ops:tasks': (ctx, request) => host.tasks.call(ctx,request),
     'ops:action': (ctx, request) => host.operations.action(ctx,request),

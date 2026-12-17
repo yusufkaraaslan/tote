@@ -1,0 +1,68 @@
+[
+  {
+    "id": "development",
+    "title": "Development team",
+    "description": "Plan with Claude Code, build with Codex and review in a separate session.",
+    "workflow": 0,
+    "plan": {
+      "active": 0,
+      "groups": [
+        {
+          "name": "Build",
+          "focus": 2,
+          "tree": {
+            "type": "split", "dir": "row", "ratio": 0.2,
+            "a": { "type": "leaf", "kind": "files" },
+            "b": {
+              "type": "split", "dir": "row", "ratio": 0.46,
+              "a": { "type": "leaf", "kind": "term", "profileId": "claude-code", "role": "Architect" },
+              "b": { "type": "leaf", "kind": "term", "profileId": "codex", "role": "Developer" }
+            }
+          }
+        },
+        {
+          "name": "Review",
+          "focus": 0,
+          "tree": {
+            "type": "split", "dir": "row", "ratio": 0.54,
+            "a": { "type": "leaf", "kind": "term", "profileId": "codex", "role": "Reviewer" },
+            "b": { "type": "leaf", "kind": "doc", "path": "README.md", "mode": "view" }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "research",
+    "title": "Research team",
+    "description": "Gather evidence with ChatGPT, write with Claude and check claims with Gemini.",
+    "workflow": 1,
+    "plan": {
+      "active": 0,
+      "groups": [
+        {
+          "name": "Research",
+          "focus": 1,
+          "tree": {
+            "type": "split", "dir": "row", "ratio": 0.2,
+            "a": { "type": "leaf", "kind": "files" },
+            "b": {
+              "type": "split", "dir": "row", "ratio": 0.5,
+              "a": { "type": "leaf", "kind": "web", "providerId": "chatgpt", "role": "Researcher" },
+              "b": { "type": "leaf", "kind": "web", "providerId": "claude", "role": "Analyst" }
+            }
+          }
+        },
+        {
+          "name": "Fact check",
+          "focus": 1,
+          "tree": {
+            "type": "split", "dir": "row", "ratio": 0.24,
+            "a": { "type": "leaf", "kind": "files" },
+            "b": { "type": "leaf", "kind": "web", "providerId": "gemini", "role": "Fact checker" }
+          }
+        }
+      ]
+    }
+  }
+]

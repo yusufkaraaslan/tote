@@ -128,6 +128,8 @@ contextBridge.exposeInMainWorld('tote', {
   onInboxOpen: cb => ipcRenderer.on('inbox:open', (_e,target) => cb(target)),
   desktopSession: request => ipcRenderer.invoke('desktop:session',request),
   opsContinuity: (request,key) => ipcRenderer.invoke('ops:continuity',request,key),
+  templateLibrary: request => ipcRenderer.invoke('desktop:templates',request),
+  opsTemplates: (request,key) => ipcRenderer.invoke('ops:templates',request,key),
   opsTasks: (request,key) => ipcRenderer.invoke('ops:tasks',request,key),
   opsAction: (request,key) => ipcRenderer.invoke('ops:action',request,key),
   ptySubmit: (request,key) => ipcRenderer.invoke('pty:submit',request,key),

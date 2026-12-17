@@ -1,7 +1,7 @@
 const {app,BrowserWindow,webContents,session} = require('electron');
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const phase = process.env.TOTE_PHASE, dir = process.env.TOTE_FIXTURE;
-if (!dir || !['create','live','resume','ask','clean'].includes(phase)) throw Error('Isolated fixture required');
+if (!dir || !['create','live','resume','ask','clean','templates'].includes(phase)) throw Error('Isolated fixture required');
 const profile = path.join(dir,'profile');
 app.setPath('userData',profile);
 app.setPath('sessionData',profile);
@@ -140,7 +140,8 @@ async function reopen(first) {
 (async () => {
   await app.whenReady();
   const first = await until(() => windows()[0],'viewer');
-  if (phase === 'create') await create(first);
+  if (phase === 'templates') await require('./template-viewer-fixture')({first,ready,capture,wait,run,flush});
+  else if (phase === 'create') await create(first);
   else await reopen(first);
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(dir,phase+'.ok'),'ok');

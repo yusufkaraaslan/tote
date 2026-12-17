@@ -7,6 +7,7 @@ const {LocalHost} = require('../src/main/localHost');
 const {ConfigStore} = require('../src/main/config');
 const hook = require('../src/shared/sessionLink');
 const signals = require('../src/shared/agentHooks');
+const templates = process.argv.includes('--templates');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'tote-continuity-ui-'));
 const profile = path.join(dir,'profile');
 const config = new ConfigStore({getPath:() => profile});
@@ -39,6 +40,10 @@ exec /bin/cat`);
 const spaces = ['studio','notes'].map((id,i) => ({id,name:i ? 'Notes' : 'Studio',path:path.join(dir,id)}));
 for (const w of spaces) fs.mkdirSync(w.path);
 fs.writeFileSync(path.join(dir,'notes','readme.md'),'# Fixture document\n');
+if (templates) {
+  fs.writeFileSync(path.join(dir,'studio','notes.txt'),'Previous work');
+  fs.writeFileSync(path.join(dir,'notes','README.md'),'# Preview target');
+}
 config.saveWorkspaces({active:'studio',list:spaces});
 config.saveSettings({setupDone:true,agentSignals:true,keepAwake:false,bridgeDownloads:false,
   shareDevice:false,scratchRoot:path.join(dir,'scratch')});
@@ -67,6 +72,15 @@ async function shutdown() {
 }
 (async () => {
   try {
+    if (templates) {
+      await launch('templates');
+      assert.equal(launches().length,2);
+      assert.equal(config.getTasks().tasks.length,3);
+      assert.equal(config.read('workspace-templates.json').items.length,1);
+      assert.equal(fs.readFileSync(path.join(dir,'studio','notes.txt'),'utf8'),'Previous work');
+      console.log('Template UI passed with a real host, two reviewed PTYs, workflow, local library, preserved edit and accessibility checks.');
+      return;
+    }
     await launch('create');
     const before = launches();
     assert.equal(before.length,3);

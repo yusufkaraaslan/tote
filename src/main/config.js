@@ -7,7 +7,7 @@ const { isDeepStrictEqual } = require('util');
 
 const DEFAULTS_DIR = path.join(__dirname, '..', '..', 'config');
 const FILES = ['providers.json', 'cli-profiles.json', 'workspaces.json', 'apps.json', 'settings.json', 'views.json', 'update-schedule.json', 'device-access.json', 'tasks.json', 'document-drafts.json',
-  'session-recovery.json', 'desktop-session.json'];
+  'session-recovery.json', 'desktop-session.json', 'workspace-templates.json'];
 
 // A sibling rename is the commit point. Never truncate the destination, even
 // when replacing a backup. Windows cannot fsync directories through Node.
@@ -42,6 +42,7 @@ function validData(name, data) {
   if (name === 'document-drafts.json') return require('./documentVault').valid(data);
   if (name === 'session-recovery.json') return require('../host/sessionData').valid(data);
   if (name === 'desktop-session.json') return require('./desktopSession').valid(data);
+  if (name === 'workspace-templates.json') return require('./templateLibrary').valid(data);
   if (name === 'tasks.json') return require('../host/taskData').valid(data);
   if (name === 'device-access.json') return require('../host/access').valid(data);
   if (name === 'views.json') return Object.values(data).every(record);

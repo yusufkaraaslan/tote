@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Add desktop workspace templates for development and research. Save your own groups, layouts, file paths, tools and role names.
+- Preview missing tools and documents on the selected host. Choose which panes to add and which terminals to start. Existing sessions keep their identities.
+- Review an optional workflow and queue it as unassigned tasks. Sending work always requires approval.
+
+[Release notes](docs/releases/v0.8.0.md) · [Workspace templates](docs/operations.md#workspace-templates)
+
 ## 0.7.2
 
 - Update the desktop device connection library to fix two denial-of-service issues in ws.

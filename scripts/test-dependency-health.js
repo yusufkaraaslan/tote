@@ -2,6 +2,12 @@ const test = require('node:test'), assert = require('node:assert/strict');
 const { runtimeStatus, auditStatus, releaseFeed } = require('./dependency-health');
 const releases = ['45.0.0', '44.3.1', '43.2.0', '45.3.3', '37.10.3', '46.0.0-beta.1', '44.3.1'].map(version => ({ version }));
 
+test('the device transport keeps the ws fixes for GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr', () => {
+  const {compare} = require('../src/shared/updates');
+  const ws = require('../package-lock.json').packages['node_modules/ws'];
+  assert.ok([0, 1].includes(compare(ws.version, '8.23.2')), 'ws 8.23.2 or newer is required');
+});
+
 test('Electron support uses the latest three stable majors, latest minor and patch, regardless of feed ordering', () => {
   assert.deepEqual(runtimeStatus(releases, '45.3.3').supported, ['45.3.3', '44.3.1', '43.2.0']);
   assert.equal(runtimeStatus(releases, '44.3.1').healthy, true);

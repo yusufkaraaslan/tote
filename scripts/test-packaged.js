@@ -10,6 +10,12 @@ if(!process.env.TOTE_PACKAGED_ASAR) {
  if(r.error)console.error(r.error.message); process.exit(r.status??1);
 } else {
  const asar=process.env.TOTE_PACKAGED_ASAR, expected=require('../release.json').version;
+ const locked=require('../package-lock.json').packages;
+ assert.equal(process.versions.electron,locked['node_modules/electron'].version);
+ for (const name of ['ws','chokidar']) {
+  const shipped=require(path.join(asar,'node_modules',name,'package.json'));
+  assert.equal(shipped.version,locked['node_modules/'+name].version,name+' does not match the reviewed lockfile');
+ }
  assert.equal(require(path.join(asar,'package.json')).version,expected);
  assert.equal(require(path.join(asar,'release.json')).version,expected);
  assert(fs.existsSync(path.join(asar,'src/renderer/vendor/xterm.js')));

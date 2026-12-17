@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2
+
+- Update the desktop device connection library to fix two denial-of-service issues in ws.
+- Update Electron to 45.8.1 and chokidar to 6.0.1. Check the packaged versions of all three dependencies against the lockfile.
+- Keep live sessions on the current background host until all its terminals finish. Reopen the updated viewer to queue the new host runtime.
+
+[Release notes](docs/releases/v0.7.2.md) · [Dependency review](docs/dependencies.md)
+
 ## 0.7.1
 
 - Organize Android workspace tools into Work, Terminal and Phone. Find an action across all three with **Find a tool**.

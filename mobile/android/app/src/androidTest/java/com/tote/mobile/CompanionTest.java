@@ -77,6 +77,7 @@ public class CompanionTest {
                 }
                 assertNotNull(indicator);
                 assertEquals(android.app.Notification.VISIBILITY_PRIVATE,indicator.visibility);
+                assertEquals(ToteAlertService.CHANNEL,indicator.getGroup());
                 assertFalse(indicator.extras.toString().contains("100.64."));
                 assertEquals("Stop",indicator.actions[0].title.toString());
                 indicator.actions[0].actionIntent.send();

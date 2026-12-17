@@ -163,7 +163,8 @@ export function createIncoming({native,socketFactory,devices,active,notify}) {
     } else {
       call('discard').catch(()=>{});
       request = null;
-      text([canceled ? 'Transfer canceled.' : error || 'Transfer stopped.',completed+' of '+sources.length+' saved. Check '+label+' before sharing again.'].join(' '));
+      const reason = canceled ? 'Transfer canceled' : error || 'Transfer stopped';
+      text(reason.replace(/[. ]+$/,'')+'. '+completed+' of '+sources.length+' saved. Check '+label+' before sharing again.');
       send.hidden = true;
       cancel.disabled = false; cancel.textContent = 'Done';
     }

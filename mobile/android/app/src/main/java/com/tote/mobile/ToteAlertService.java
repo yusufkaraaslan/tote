@@ -191,6 +191,10 @@ public final class ToteAlertService extends Service {
                 .setContentText("Checking for agent activity when you leave Tote.")
                 .setSmallIcon(R.drawable.tote_alert)
                 .setContentIntent(open)
+                // Keep the service out of Android's automatic group of agent
+                // alerts. A group summary opens the launcher and loses the
+                // individual alert's one-use session destination.
+                .setGroup(CHANNEL)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setOngoing(true).setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)

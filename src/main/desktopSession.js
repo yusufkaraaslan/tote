@@ -36,7 +36,8 @@ function validBounds(b) {
     && b.width > 0 && b.height > 0;
 }
 function valid(data) {
-  return data?.version === 1 && modes.includes(data.mode) && typeof data.rememberChats === 'boolean' &&
+  return data?.version === 1 && (data.linkTarget === undefined || ['system','tote'].includes(data.linkTarget)) &&
+    modes.includes(data.mode) && typeof data.rememberChats === 'boolean' &&
     Array.isArray(data.windows) && data.windows.length <= LIMIT && data.windows.every(w =>
       w && id(w.id) && validBounds(w.bounds) && typeof w.maximized === 'boolean' && typeof w.fullScreen === 'boolean' &&
       [w.device,w.wsId,w.group,w.focus].every(x => x === null || id(x)) &&
@@ -111,12 +112,14 @@ class DesktopSession {
 
   settings() {
     const {mode,rememberChats} = this.saved;
-    return {mode,rememberChats,warning:this.warning};
+    return {mode,rememberChats,linkTarget:this.saved.linkTarget ?? 'system',warning:this.warning};
   }
 
-  preferences({mode=this.saved.mode,rememberChats=this.saved.rememberChats}) {
+  preferences({mode=this.saved.mode,rememberChats=this.saved.rememberChats,linkTarget=this.settings().linkTarget}) {
+    if (!['system','tote'].includes(linkTarget)) throw Error('Invalid link destination.');
     if (!modes.includes(mode) || typeof rememberChats !== 'boolean') throw Error('Invalid startup preferences.');
     const next = clone(this.saved);
+    next.linkTarget = linkTarget;
     next.mode = mode;
     next.rememberChats = rememberChats;
     if (!rememberChats) for (const w of next.windows) w.chats = [];

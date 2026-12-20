@@ -1130,6 +1130,18 @@ const REVEAL_LABEL = navigator.platform.startsWith('Mac') ? 'Reveal in Finder'
   : navigator.platform.startsWith('Win') ? 'Show in Explorer'
   : 'Show in file manager';
 
+function localMention(wsId) {
+  return !state.deviceKey && activeWorkspace()?.id === wsId && !isRemote(activeWorkspace());
+}
+async function revealMention(name, wsId) {
+  if (!localMention(wsId)) return;
+  try {
+    if (await tote.revealMention(name, wsId)) return;
+  } catch {}
+  toast('Could not find or reveal this path in the current workspace.', 'error');
+}
+tote.onPathMention?.(revealMention);
+
 const fileTransfers = window.FileTransfer.actions({
   scope() {
     const device = state.deviceKey || '', wsId = state.workspaces.active;
@@ -1385,6 +1397,11 @@ function docImageEl(id) {
   const wrap = document.createElement('div');
   wrap.className = 'doc-image';
   const img = document.createElement('img');
+  img.onload = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    img.style.setProperty('--image-width', img.naturalWidth + 'px');
+    img.style.setProperty('--image-ratio', img.naturalWidth / img.naturalHeight);
+  };
   img.src = docState(id).dataUrl || '';
   img.alt = docOf(id).path;
   wrap.appendChild(img);
@@ -1399,12 +1416,20 @@ function docImageEl(id) {
 function docWebviewEl(id, cls, attrs, failMsg, src = docState(id).fileUrl) {
   const wv = document.createElement('webview');
   wv.className = cls;
+  const pane = docPane(id), buffer = docState(id);
+  wv.addEventListener('focus', () => {
+    if (pane.el.dataset.leaf) focusPane(pane.el.dataset.leaf, {focusContent:false});
+  });
+  if (cls === 'doc-html') wv.addEventListener('dom-ready', () => {
+    if (wv.isConnected) wv.setZoomFactor(buffer.zoom / 100);
+  });
   for (const [k, v] of Object.entries(attrs)) wv.setAttribute(k, v);
   wv.setAttribute('src', src || '');
   wv.addEventListener('did-fail-load', (e) => {
     if (e.errorCode === -3 || !e.isMainFrame) return;   // -3 = ABORTED, normal
     const p = docPane(id), doc = docOf(id);
-    if (!p || !doc) return;
+    if (!p || !doc || !p.body.contains(wv)) return;
+    p.ctrls.replaceChildren();
     p.body.textContent = '';
     p.body.appendChild(docErrorEl(doc.path, failMsg));
   });
@@ -1461,9 +1486,12 @@ function renderDocControls(id) {
   const p = docPane(id), doc = docOf(id);
   if (!p) return;
   p.ctrls.textContent = '';
-  if (!doc || !docHasModes(id) || docState(id).error) return;
+  if (!doc || docState(id).error) return;
+  addDocumentZoom(p, docState(id));
+  if (!docHasModes(id)) return;
   for (const m of ['src', 'view']) {
-    const b = document.createElement('span');
+    const b = document.createElement('button');
+    b.setAttribute('aria-pressed', String(doc.mode === m));
     b.className = 'pane-mode' + (doc.mode === m ? ' on' : '');
     b.textContent = m;
     b.onclick = (e) => { e.stopPropagation(); setDocMode(id, m); };
@@ -1587,6 +1615,17 @@ function renderSpans(spans, rel) {
   return frag;
 }
 
+async function openWebLink(url, destination) {
+  try { await tote.openLink(url, destination); }
+  catch { toast('Could not open this web link.', 'error'); }
+}
+
+function webLinkItems(menu, url, open = openWebLink) {
+  menu.append(ctxItem('Open in system browser', () => open(url, 'system')),
+    ctxItem('Open inside Tote', () => open(url, 'tote')),
+    ctxItem('Copy link address', () => tote.writeClipboardText(url).catch(() => toast('Could not copy link.', 'error'))));
+}
+
 // The parser already rejected every scheme but http(s) and mailto, so a link is
 // either external or a path inside this space -- which opens in a pane.
 function mdLinkEl(sp, rel) {
@@ -1594,9 +1633,19 @@ function mdLinkEl(sp, rel) {
   a.href = '#';
   a.title = sp.href;
   a.appendChild(renderSpans(sp.spans, rel));
+  const web = /^https?:/i.test(sp.href);
+  if (web) a.oncontextmenu = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menu = $('#context-menu');
+    menu.replaceChildren();
+    webLinkItems(menu, sp.href);
+    menuNavigation.show(e, a);
+  };
   a.onclick = (e) => {
     e.preventDefault();
-    if (/^(https?:|mailto:)/i.test(sp.href)) { tote.openExternal(sp.href); return; }
+    if (web) return openWebLink(sp.href);
+    if (/^mailto:/i.test(sp.href)) { tote.openExternal(sp.href); return; }
     const target = resolveRel(rel, sp.href.split('#')[0]);
     if (target) openDoc(target);
   };
@@ -2506,7 +2555,7 @@ $('#terminal-copy').onkeydown = e => e.stopPropagation();
 function terminalOptions() {
   return {
     fontFamily: '"SF Mono", Menlo, Consolas, monospace',
-    fontSize: 13,
+    fontSize: terminalTextSize(),
     scrollback: 5000, // Match the host mirror and Android viewer.
     screenReaderMode:!!state.settings.terminalReader,
     cursorBlink: true,
@@ -2516,7 +2565,42 @@ function terminalOptions() {
 
 function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.active, place = true } = {}) {
   const pane = paneShell(paneKey({kind:'term', ref:sid}), title);
-  const term = new Terminal(terminalOptions());
+  const deviceKey = state.deviceKey;
+
+  // OSC 8 links can disguise their destination. Keep xterm's confirmation
+  // for those, while plain URLs already display the address being opened.
+  let hovered;
+  function terminalLinks(masked, isPath = false) {
+    const open = (url, destination) => {
+      if (masked && !/^(?:https?|file):\/\//i.test(url)) return;
+      if (masked && !confirm('Open this terminal link?\n\n' + url)) return;
+      if (isPath || /^file:/i.test(url)) return !deviceKey && revealMention(url,wsId);
+      return openWebLink(url, destination);
+    };
+    return {
+      activate(event, url) {
+        if (event.button === 0 && !term.hasSelection() && term.modes.mouseTrackingMode === 'none') open(url);
+      },
+      hover(_event, url) {
+        hovered = isPath || /^file:/i.test(url) ? {path:url,open} :
+          /^https?:\/\//i.test(url) ? {url,open} : null;
+      },
+      leave() { hovered = null; },
+    };
+  }
+  const term = new Terminal({
+    ...terminalOptions(),
+    linkHandler: {...terminalLinks(true),allowNonHttpProtocols:true},
+  });
+  const links = terminalLinks(false);
+  term.loadAddon(new WebLinksAddon.WebLinksAddon(links.activate, links));
+  const paths = terminalLinks(false,true);
+  term.registerLinkProvider({
+    provideLinks(y, done) {
+      if (deviceKey || !localMention(wsId) || term.modes.mouseTrackingMode !== 'none') return done(undefined);
+      done(TermPaths.links(term.buffer.active,y,term.cols).map(link => ({...link,...paths})));
+    },
+  });
   let fit = null;
   if (Fit) {
     fit = new Fit();
@@ -2535,6 +2619,13 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     const menu = $('#context-menu');
     menu.replaceChildren();
     const selected = term.getSelection();
+    if (hovered?.url && !selected && term.modes.mouseTrackingMode === 'none')
+      webLinkItems(menu, hovered.url, hovered.open);
+    const mention = selected ? PathLinks.candidate(selected) : hovered?.path;
+    if (mention && !deviceKey && localMention(wsId)) {
+      const open = selected ? () => revealMention(mention,wsId) : hovered.open;
+      menu.appendChild(ctxItem(REVEAL_LABEL, () => open(mention)));
+    }
     if (selected) menu.appendChild(ctxItem('Copy', () => clip.copy(selected)));
     else menu.appendChild(ctxItem('Copy text…', () => selectTerminalText(term)));
     menu.appendChild(ctxItem('Find in terminal…', () => window.WorkspaceSearch.show('terminal',term)));
@@ -2544,7 +2635,6 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
     menuNavigation.show(e,pane.head);
   }, true);
 
-  const deviceKey = state.deviceKey;
   const accessKey = 'tote.observe.' + JSON.stringify([deviceKey, sid]);
   const accessButton = document.createElement('button');
   accessButton.className = 'pane-mode';
@@ -2554,6 +2644,10 @@ function createTermPane(title, { sid = newId('s'), wsId = state.workspaces.activ
   pane.ctrls.appendChild(accessButton);
   const entry = { term, fit, sid, pane, starting:place, name: title, wsId, alive: false, controlsSize: place,
     deviceKey, accessKey, accessButton, readOnly: sessionStorage.getItem(accessKey) === 'observe' };
+  window.TermVisualization.attach(term, pane.ctrls,
+    () => state.deviceKey === deviceKey && state.workspaces.active === wsId && state.terms.get(sid) === entry &&
+      !state.device?.readOnly && !state.deviceDown && !pane.el.classList.contains('hidden'),
+    () => window.WorkspaceSearch.show('visualization', term));
   renderTermAccess(entry);
   entry.stream = window.TermStream.create(term, {
     onSize: (p) => {
@@ -3521,6 +3615,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (filesShortcut(e)) { e.preventDefault(); focusFiles(); return; }
+  if (documentZoomKey(e)) return;
   // Plain Cmd/Ctrl+S. A new modifier shape in this listener -- MOD is Cmd+Alt
   // for pane keys -- but nothing else in Tote has anything to save.
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
@@ -3716,6 +3811,27 @@ function setRow(name, { tags = [], sub, title, dot } = {}) {
 }
 
 let aboutTimer, hostUpdatePending = false, readingHostStatus = false;
+async function linkSettings() {
+  const select = $('#set-link-target'), status = $('#link-status');
+  select.disabled = true;
+  status.textContent = '';
+  try {
+    let settings = await tote.desktopSession({type:'settings'});
+    select.value = settings.linkTarget;
+    select.onchange = async () => {
+      select.disabled = true;
+      try {
+        const saved = await tote.desktopSession({type:'preferences',linkTarget:select.value});
+        settings = saved;
+        status.textContent = 'Link preference saved.';
+      } catch {
+        select.value = settings.linkTarget;
+        status.textContent = 'Could not save your link preference.';
+      } finally { select.disabled = false; }
+    };
+    select.disabled = false;
+  } catch { status.textContent = 'Could not load your link preference.'; }
+}
 function showSettingsSection(sec) {
   clearInterval(aboutTimer);
   state.settingsSec = sec;
@@ -3723,6 +3839,7 @@ function showSettingsSection(sec) {
   for (const x of document.querySelectorAll('#set-content .sec')) x.classList.toggle('active', x.dataset.sec === sec);
   if (sec === 'devices') { renderDevicesSection(); window.DevicePermissions?.refresh(); }
   if (sec === 'diagnostics') refreshDiagnostics();
+  if (sec === 'links') linkSettings();
   if (sec === 'recovery') { window.DocumentRecovery?.refresh(); window.SessionContinuity?.settings(); }
   if (sec === 'about') {
     $('#set-version-notice').textContent = state.device?.versionNotice || '';
@@ -4080,6 +4197,8 @@ $('#btn-settings').onclick = () => {
 $('#btn-settings-close').onclick = closeSettings;
 $('#btn-repo').onclick = () => tote.openExternal('https://github.com/yusufkaraaslan/tote');
 $('#btn-open-config').onclick = () => tote.openConfigDir();
+
+setupTextSizes();
 
 $('#set-reader').onchange = async ({target}) => {
   const enabled = target.checked;

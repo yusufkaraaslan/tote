@@ -81,6 +81,12 @@
 .doc-view.html-gate { display:block; max-width:600px; margin:auto; padding:clamp(18px,4vw,48px); overflow-wrap:anywhere; }
 .html-gate button { min-height:34px; margin:4px 10px 0 0; }
 .html-gate button:last-child { color:var(--accent); }
+.find-chart-help {
+  display:flex; align-items:center; gap:12px; margin:10px 16px 0; padding:10px 12px;
+  font-size:13px; background:var(--accent-bg); border:1px solid var(--accent-dim); border-radius:6px;
+}
+.finder .find-chart-help button { flex:none; color:var(--accent); border-color:var(--accent-dim); }
+@media(max-width:500px) { .find-chart-help { flex-wrap:wrap; } }
 
 #btn-search, #btn-changes { padding:3px 10px; line-height:20px; color:#cbccbf; }
 .device-observer #btn-changes { display:none; }
@@ -95,7 +101,7 @@
 #recovery-status { font-size:13px; color:#d1d3c7; }
 #recovery-list button, #recovery-refresh { min-height:34px; }
 #recovery-list .set-row { flex-wrap:wrap; gap:12px; }
-#set-startup { padding:8px 10px; max-width:52%; }
+#set-startup, #set-link-target { padding:8px 10px; max-width:52%; }
 #startup-status { margin-bottom:24px; }
 #startup-status:empty { display:none; }
 .pane-body .interrupted-session { height:100%; width:100%; display:flex; flex-direction:column; overflow:auto; align-items:center; justify-content:safe center; gap:10px; padding:16px; color:var(--fg-dim); font:14px/1.5 system-ui,sans-serif; text-align:center; }

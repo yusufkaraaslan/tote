@@ -18,7 +18,7 @@ api.onPtyExit = cb => ipcRenderer.on('pty:exit', (_e,p) => cb(p.id,p.exitCode));
 contextBridge.exposeInMainWorld('tote',api);
 `);
 const windows = new Map(), errors = [], resizes = [], inputs = [];
-const clipboardWrites = [];
+const clipboardWrites = [], openedLinks = [], revealed = [];
 let peerViewer, holdCommit, releaseCommit;
 const peer = {id:'work', path:path.join(scratch, 'peer workspace')};
 fs.mkdirSync(peer.path);
@@ -57,6 +57,8 @@ ipcMain.handle('fixture', async (e,name,args) => {
       if (args[0].path === 'inbox/other.pdf') delete result.absolutePath;
       return result;
     }
+    case 'revealMention': revealed.push(args); return true;
+    case 'openLink': openedLinks.push(args); return;
     case 'getSettings': return {setupDone:true};
     case 'writeClipboardText': clipboardWrites.push({ id, text: args[0] }); return true;
     case 'getProviders': case 'getCliProfiles': case 'listApps': case 'tree': case 'devicesOpen': return [];
@@ -124,6 +126,17 @@ app.whenReady().then(async()=>{
     assert.equal(resizes.length,0,'opening passive windows preserves host dimensions');
     await run(a,"document.querySelector('.pane .pane-body').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))");
     await settled(); await check();const wide=sessions.get('shared').cols;
+    const textSize = size => run(b, `(() => {
+      const el = document.querySelector('#set-terminal-size');
+      el.value = ${size}; el.dispatchEvent(new Event('change'));
+    })()`);
+    await textSize(18);
+    await settled(); await check();
+    assert.equal(await run(a,"state.terms.get('shared').term.options.fontSize"),18);
+    assert.equal(await run(b,"state.terms.get('shared').controlsSize"),false);
+    assert(sessions.get('shared').cols < wide, 'larger text refits the controlling terminal');
+    await textSize(13);
+    await settled(); await check();
     b.setSize(650,700);await settled();await check();
     assert.equal(sessions.get('shared').cols,wide,'passive resize cannot take control');
     // Full-screen programs can enable focus tracking again on redraw. Both
@@ -210,6 +223,37 @@ app.whenReady().then(async()=>{
     assert.deepEqual(await content(a),await content(b));
     const colors=w=>run(w,"(()=>{const buf=state.terms.get('shared').term.buffer.active;return [buf.getLine(2).getCell(4).getFgColor(),buf.getLine(3).getCell(4).getFgColor()];})()");
     for (const w of windows.values()) assert.deepEqual(await colors(w),[1,0x0cb45a],'live ANSI and truecolor survive shared output');
+    const article = 'https://example.org/article?q=1';
+    sessions.onData('shared','\x1b[5;1H'+article+'\x1b[6;1Hsrc/main/app.js:12:2');
+    await settled();
+    const clickArticle = (row=5) => run(b,`(() => {
+      const t = state.terms.get('shared').term;
+      const screen = t.element.querySelector('.xterm-screen');
+      const r = screen.getBoundingClientRect();
+      const mouse = (type,button=0) => screen.dispatchEvent(new MouseEvent(type,{
+        clientX:r.left+3.5*r.width/t.cols,clientY:r.top+(${row}-.5)*r.height/t.rows,
+        bubbles:true,cancelable:true,button
+      }));
+      mouse('mousemove'); mouse('mousedown'); mouse('mouseup'); mouse('click');
+      mouse('contextmenu',2);
+      const open = [...document.querySelectorAll('#context-menu button')].find(b=>b.textContent===(${row}===5?'Open inside Tote':REVEAL_LABEL));
+      if (open) open.click(); else hideContextMenu();
+      return !!open;
+    })()`);
+    assert(await clickArticle(),'terminal link has a right-click override');
+    await settled();
+    assert.deepEqual(openedLinks,[[article,undefined],[article,'tote']]);
+    assert(await clickArticle(6),'terminal paths have a file manager action');
+    await settled();
+    assert.deepEqual(revealed,[['src/main/app.js','work'],['src/main/app.js','work']]);
+    sessions.onData('shared','\x1b[?1000h');
+    await settled();
+    assert.equal(await clickArticle(),false,'mouse tracking belongs to the TUI');
+    assert.equal(openedLinks.length,2);
+    sessions.onData('shared','\x1b[?1000l');
+    // Drain the click's focus reports before the later read-only transition.
+    await run(b,"state.terms.get('shared').term.blur()");
+    await settled();
     sessions.detach('shared',String(a.webContents.id));
     sessions.attach('shared',String(a.webContents.id));
     await settled();await check();

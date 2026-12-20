@@ -60,6 +60,7 @@
         add('Command','Workspace templates','Save a layout or add a team',()=>{ close(); TeamTemplates.open(); });
       add('Command','Review changes','Saved workspace files and Git diffs',() => center.review());
       add('Command','Search files','Find a path or text',() => show('files'));
+      add('Command','Find visualization','Open a saved HTML chart from Codex',() => show('visualization'));
       add('Command','New terminal','Start an agent or a shell',() => { close(); $('#btn-new-term').click(); });
       add('Command','Toggle files','Browse workspace files',() => { close(); $('#btn-files').click(); });
     }
@@ -105,15 +106,35 @@
     const group = tiles(), leaf = T.findLeaf(group.tree,group.focus);
     return leaf?.kind === 'term' && state.terms.get(leaf.ref)?.term;
   }
+  function chartHelp() {
+    const help = document.createElement('div'), copy = document.createElement('button');
+    help.className = 'find-chart-help';
+    const request = 'Please save the last visualization as a new, self-contained .html file in this workspace. ' +
+      'Keep the original data and controls. Include the styles, scripts and data inline so it works offline ' +
+      'without external libraries, iframes or Codex APIs. Print the relative file path as plain text.';
+    copy.textContent = 'Copy request for Codex';
+    copy.title = request;
+    copy.onclick = async () => {
+      try {
+        await tote.writeClipboardText(request);
+        copy.textContent = 'Request copied';
+      } catch (error) { notice(error.message); }
+    };
+    help.append('Choose the saved HTML file to preview. If it’s missing, ask Codex for an offline copy.',copy);
+    return help;
+  }
   function show(initial='jump',term=focusedTerm()) {
     if (!center || document.querySelector('dialog[open]')) return;
     const key = state.deviceKey, wsId = state.workspaces.active;
+    const chart = initial === 'visualization';
+    if (chart && (state.deviceDown || state.device?.readOnly)) return;
     const check = () => {
       if (state.deviceKey !== key || state.workspaces.active !== wsId || state.deviceDown || state.device?.readOnly)
         throw Error('Workspace changed or unavailable. Reopen Search.');
     };
     const ui = window.ToteFinder.show({
-      search,initial,jump,notify:notice,
+      search,initial:chart ? 'files' : initial,jump,notify:notice,
+      fileQuery:chart ? '.html' : '', fileHelp:chart ? chartHelp() : null,
       where:(activeWorkspace()?.name || '')+' · '+(state.device?.name || 'This computer'),
       terminal:term && (() => window.TermClipboard.bufferText(term.buffer.active)),
       files:!state.device?.readOnly && !state.deviceDown && (async req => {

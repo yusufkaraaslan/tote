@@ -55,13 +55,13 @@
         <button id="btn-add-group" class="plus" title="New group" aria-label="New group">+<span class="nav-label"> New group</span></button>
       </div>
       <div class="ws-actions">
-        <div id="add-web-wrap">
-          <button id="btn-add-tab" aria-label="Open web pane" title="Open a web LLM pane"><span class="ico">⊕</span><span class="nav-label">Open web</span></button>
-          <div id="tab-add-menu" class="hidden"></div>
-        </div>
         <div id="add-term-wrap">
           <button id="btn-new-term" aria-label="New terminal" title="Open an agent terminal pane (Ctrl+`)"><span class="ico">›_</span><span class="nav-label">New terminal</span></button>
           <div id="term-menu" class="hidden"></div>
+        </div>
+        <div id="add-web-wrap">
+          <button id="btn-add-tab" aria-label="Open web pane" title="Open a web LLM pane"><span class="ico">⊕</span><span class="nav-label">Open web</span></button>
+          <div id="tab-add-menu" class="hidden"></div>
         </div>
         <button id="btn-files" aria-label="Toggle files pane" class="toggle" title="Files pane"><span class="ico">▤</span><span class="nav-label">Files</span></button>
         <div id="apps-wrap">
@@ -184,11 +184,25 @@
         <button class="ni" data-sec="agents">CLI agents</button>
         <button class="ni" data-sec="apps">Apps</button>
         <button class="ni" data-sec="devices">Devices</button>
+        <button class="ni" data-sec="links">Links</button>
         <button class="ni" data-sec="behavior">Behavior</button>
         <button class="ni" data-sec="diagnostics">Diagnostics</button>
         <button class="ni" data-sec="about">About</button>
       </nav>
       <div id="set-content">
+        <section class="sec" data-sec="links">
+          <h2>Links</h2>
+          <label class="set-row">
+            <span class="grow"><span class="name">Open web links in</span><span class="sub">Applies to links from chats, Markdown and terminals on this computer.</span></span>
+            <select id="set-link-target" disabled>
+              <option value="system">System browser (recommended)</option>
+              <option value="tote">Inside Tote</option>
+            </select>
+          </label>
+          <p class="lede">Use your system browser to open links with your existing logins. For Little Zen, make Zen your default browser and enable “Links from other apps open in Little Zen” in Zen settings.</p>
+          <p class="lede">Right-click a web link to choose where to open it once. Provider sign-in popups stay inside Tote.</p>
+          <p id="link-status" class="lede" role="status"></p>
+        </section>
         <section class="sec" data-sec="devices">
           <h2>Devices</h2>
           <p class="lede">Connect your computers and Android phone through Tailscale. Only devices owned by this account can connect. Shared-in devices are excluded.</p>
@@ -316,7 +330,17 @@
 
         <section class="sec" data-sec="behavior">
           <h2>Behavior</h2>
-          <p class="lede">Local terminal and download preferences. Manage sharing and keep-awake in Devices.</p>
+          <p class="lede">Text sizes apply to all spaces on this desktop.</p>
+          <label class="set-row">
+            <span class="grow"><span class="name">Document text size</span><span class="sub">Text, code, Markdown and source views</span></span>
+            <select id="set-document-size" aria-label="Document text size"></select>
+          </label>
+          <label class="set-row">
+            <span class="grow"><span class="name">Terminal text size</span><span class="sub">Applies to open and new terminals</span></span>
+            <select id="set-terminal-size" aria-label="Terminal text size"></select>
+          </label>
+          <p class="text-sample">The quick brown fox jumps over the lazy dog.</p>
+          <pre class="terminal-sample">$ echo "Hello, Tote"</pre>
           <label class="set-row toggle-row">
             <span class="grow"><span class="name">Read terminal output with a screen reader</span><span class="sub">Expose terminal lines and announce new output, including private text. Applies to this window and new windows.</span></span>
             <input type="checkbox" class="tgl" id="set-reader" />
@@ -461,6 +485,7 @@
 
   <script src="vendor/xterm.js"></script>
   <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
   <script src="layout.js"></script>
   <script src="../shared/workspaceTemplates.js"></script>
   <script src="markdown.js"></script>
@@ -468,6 +493,9 @@
   <script src="termreports.js"></script>
   <script src="termstream.js"></script>
   <script src="termclipboard.js"></script>
+  <script src="termvisualization.js"></script>
+  <script src="../shared/pathLinks.js"></script>
+  <script src="termPaths.js"></script>
   <script src="viewsync.js"></script>
   <script src="sessionDiscovery.js"></script>
   <script src="../shared/diagnostics.js"></script>
@@ -487,6 +515,7 @@
   <script src="sessionSafety.js"></script>
   <script src="documentSafety.js"></script>
   <script src="keyboard.js"></script>
+  <script src="documentZoom.js"></script>
   <script src="app.js"></script>
   <script src="templates.js"></script>
   <script src="closeSafety.js"></script>

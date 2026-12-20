@@ -105,6 +105,14 @@ app.whenReady().then(async () => {
       assert.deepEqual(errors,[]);
       return finish(0);
     }
+    const terminalFirst = () => run("document.querySelector('#btn-new-term').getBoundingClientRect().bottom <= document.querySelector('#btn-add-tab').getBoundingClientRect().top");
+    assert(await terminalFirst(), 'New terminal sits above Open web');
+    for (const [key, title] of [['`','New terminal'],['Enter','Open web']]) {
+      await run(`document.body.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},ctrlKey:true,bubbles:true,cancelable:true}))`);
+      await settle();
+      assert.equal(await run("document.querySelector('#picker-title').textContent"), title);
+      await run("document.querySelector('#picker-cancel').click()");
+    }
     assert.equal(await run("document.querySelectorAll('.ws-tab').length"), 24);
     assert.equal(await run("document.querySelector('#ws-bar').offsetWidth"), 230);
     assert.equal(await run("document.querySelector('#group-bar').previousElementSibling.getAttribute('aria-label')"), 'tote');
@@ -124,6 +132,7 @@ app.whenReady().then(async () => {
     await run("window.originalFiles = document.querySelector('#files-panel'); document.querySelector('#btn-sidebar').click()");
     await settle();
     assert.equal(await run("document.querySelector('#ws-bar').offsetWidth"), 62);
+    assert(await terminalFirst(), 'Collapsed sidebar keeps terminal first');
     assert.equal(await run("document.querySelector('#tiles').getBoundingClientRect().left"), 62);
     assert(await run("originalFiles === document.querySelector('#files-panel') && originalFiles.parentElement.id === 'tiles'"));
     assert.equal(await run("localStorage.getItem('tote.sidebarCollapsed')"), 'true');

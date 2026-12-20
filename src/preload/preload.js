@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('tote', {
 
   // files (this window's space)
   transferFile: (request, device) => ipcRenderer.invoke('workspace:transfer', request, device),
+  pdfZoom: (guestId, action) => ipcRenderer.invoke('document:pdfZoom', guestId, action),
   previewDocument: (request,key) => ipcRenderer.invoke('document:preview',request,key),
   saveDocCopy: (name, text) => ipcRenderer.invoke('document:copy', name, text),
   saveTransfer: request => ipcRenderer.invoke('files:save', request),
@@ -49,6 +50,8 @@ contextBridge.exposeInMainWorld('tote', {
   trash: (rel) => ipcRenderer.invoke('workspace:trash', rel),
   openPath: (rel) => ipcRenderer.invoke('workspace:openPath', rel),
   revealPath: (rel) => ipcRenderer.invoke('workspace:revealPath', rel),
+  revealMention: (name, wsId) => ipcRenderer.invoke('workspace:revealMention', name, wsId),
+  onPathMention: cb => ipcRenderer.on('workspace:pathMention', (_e,name,wsId) => cb(name,wsId)),
   // Electron 32 removed File.path; webUtils is the supported way to turn a
   // dropped File back into an absolute path, and it must run in the renderer.
   filePath: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
@@ -88,6 +91,7 @@ contextBridge.exposeInMainWorld('tote', {
   webPane: (request, device) => ipcRenderer.invoke('web:pane', request, device),
   ensureLocal: (providerId) => ipcRenderer.invoke('provider:ensureLocal', providerId),
   sendFileToTab: (wcId, relPath) => ipcRenderer.invoke('tab:sendFile', { wcId, relPath }),
+  openLink: (url, destination) => ipcRenderer.invoke('app:openLink', url, destination),
   openExternal: (url) => ipcRenderer.send('app:openExternal', url),
   diagnosticsGet: (metrics) => ipcRenderer.invoke('diagnostics:get', metrics),
   diagnosticsExport: (report) => ipcRenderer.invoke('diagnostics:export', report),

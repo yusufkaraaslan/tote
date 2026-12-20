@@ -7,6 +7,7 @@ const path = require('path');
 const FILES = [
   ['@xterm/xterm/lib/xterm.js', 'xterm.js'],
   ['@xterm/xterm/css/xterm.css', 'xterm.css'],
+  ['@xterm/addon-web-links/lib/addon-web-links.js', 'addon-web-links.js'],
   ['@xterm/addon-fit/lib/addon-fit.js', 'addon-fit.js'],
 ];
 

@@ -106,10 +106,11 @@ describe('no electron in the host', () => {
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const preloadChannels = () =>
-  new Set([...read('src/preload/preload.js').matchAll(/ipcRenderer\.(?:invoke|send|on)\('([^']+)'/g)].map((m) => m[1]));
+  new Set([...[read('src/preload/preload.js'),read('src/preload/providerLinks.js')].join('\n').matchAll(/ipcRenderer\.(?:invoke|send|sendSync|on)\('([^']+)'/g)].map((m) => m[1]));
 const mainLiterals = () =>
-  new Set([...read('src/main/main.js').matchAll(/ipcMain\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]));
+  new Set([...read('src/main/main.js').matchAll(/(?:ipcMain|electronIPC)\.(?:handle|on)\('([^']+)'/g)].map((m) => m[1]));
 const EVENTS = new Set([
+  'workspace:pathMention',
   'desktop:chatLinks','document:draftsChanged','inbox:open','viewer:prepareClose','updates:guard','pty:data', 'pty:exit', 'workspace:changed', 'workspaces:changed', 'views:changed',
                         'remote:state', 'workspace:swept', 'download:done', 'win:focus', 'win:key', 'devices:lost', 'devices:back', 'remote:auth']);
 

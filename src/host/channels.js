@@ -51,8 +51,8 @@ const VIEWER = new Set([
   'setup:systemCheck', 'setup:fixNpmPrefix',
   'conn:claudeStatus', 'conn:bindClaude', 'conn:mcpSnippet',
   'pty:run', 'provider:ensureLocal', 'provider:registerPane',
-  'document:preview', 'document:copy', 'document:drafts', 'files:save', 'workspace:openPath', 'workspace:revealPath',
-  'app:openExternal', 'app:newWindow', 'app:version',
+  'document:preview', 'document:pdfZoom', 'document:copy', 'document:drafts', 'files:save', 'workspace:openPath', 'workspace:revealPath',
+  'workspace:revealMention', 'provider:linkClick', 'app:openLink', 'app:openExternal', 'app:newWindow', 'app:version',
   // Which machine this WINDOW looks at is the viewer's business by definition.
   'devices:access', 'devices:setAccess', 'devices:list', 'devices:current', 'devices:view', 'devices:open',
   'devices:outputAck',

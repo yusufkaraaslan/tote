@@ -8,6 +8,19 @@ function webURL(value) {
     return url.username || url.password ? null : url;
   } catch { return null; }
 }
+// Only ordinary outbound anchors are candidates for automatic handoff.
+// Login providers can use cross-origin anchors as well as scripted popups.
+function browserLink(provider, source, target) {
+  const from = webURL(source), to = webURL(target);
+  if (!from || !to || from.origin !== origin(provider?.url) || to.origin === from.origin) return null;
+  for (const url of [from, to]) {
+    if (/^(?:accounts?|auth|login|signin|sso|idp|identity|oauth|passport)\./i.test(url.hostname) ||
+        /(?:^|\/)(?:oauth2?|authorize|auth|login|log-in|signin|sign-in|signup|sign-up|saml|sso|callback|logout|connect|session)(?:[./_-]|$)/i.test(url.pathname) ||
+        [...url.searchParams.keys()].some(k => /^(?:client_id|redirect_uri|response_type|code_challenge|access_token|id_token|token|samlrequest|samlresponse)$/i.test(k))) return null;
+  }
+  return to;
+}
+
 function externalLink(value) {
   if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x20\x7f\\]|%0[ad]/i.test(value)) return null;
   if (/^mailto:[^/?#]+/i.test(value) || /^tel:\+?[0-9()-]+$/i.test(value)) {
@@ -91,4 +104,4 @@ function installPermissions(session,options) {
   session.setDisplayMediaRequestHandler((_request,callback)=>callback({}));
 }
 
-module.exports = {webURL,externalLink,origin,viewerIPC,matchingProvider,lockGuest,permissions,installPermissions};
+module.exports = {webURL,browserLink,externalLink,origin,viewerIPC,matchingProvider,lockGuest,permissions,installPermissions};

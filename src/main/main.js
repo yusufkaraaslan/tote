@@ -10,6 +10,8 @@
 // apps, the wizard, and the IPC routing in front of the host.
 const { app, BrowserWindow, screen, ipcMain: electronIPC, dialog, shell, session, protocol, webContents, Menu, clipboard, powerMonitor } = require('electron');
 const policy = require('./guestPolicy');
+const pathLinks = require('../shared/pathLinks');
+const {revealMention} = require('./revealMention');
 protocol.registerSchemesAsPrivileged([{scheme:'tote-preview',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 const livePreview = new (require('./livePreview').LivePreview)(session);
 const ipcMain = policy.viewerIPC(electronIPC,assertViewer);
@@ -107,6 +109,7 @@ let swept = [];   // stale temp spaces removed at launch, reported once the UI i
 
 const viewerURL = pathToFileURL(path.join(__dirname,'..','renderer','index.html')).href;
 const providerSessions = new WeakMap();
+const providerSpaces = new WeakMap();
 const pendingExternal = new WeakSet();
 const pdfFiles = new WeakMap();
 const partitionFor = (providerId) => `persist:tote-${providerId}`;
@@ -187,6 +190,72 @@ async function openGuestLink(contents,url) {
   finally { pendingExternal.delete(contents); }
 }
 
+// Standalone links from documents and terminals get an in-memory partition
+// with no viewer privileges, provider cookies or permission grants.
+let linkSession;
+function standaloneLinks() {
+  if (!linkSession) {
+    linkSession = session.fromPartition('tote-links');
+    policy.installPermissions(linkSession,{privateView:true});
+    secureWebSession(linkSession);
+  }
+  return linkSession;
+}
+
+function popupOptions(parent, ses) {
+  return {
+    parent, width: 560, height: 720, autoHideMenuBar: true, backgroundColor: '#ffffff',
+    webPreferences:{session:ses,nodeIntegration:false,contextIsolation:true,sandbox:true,webviewTag:false,webSecurity:true},
+  };
+}
+
+async function openLink(owner, link, destination, guest) {
+  if (destination === 'system') {
+    try { await shell.openExternal(link.href); return; }
+    catch { /* No system handler. Fall through to a sandboxed window. */ }
+  }
+  if (owner.isDestroyed() || guest?.isDestroyed()) return;
+  const parent = BrowserWindow.fromWebContents(owner);
+  if (!parent || parent.isDestroyed()) return;
+  const win = new BrowserWindow(popupOptions(parent,guest?.session || standaloneLinks()));
+  setupProviderPopups(win.webContents);
+  await win.loadURL(link.href).catch(() => {
+    // Closing the window or a download can interrupt the initial navigation.
+    if (!win.isDestroyed() && !win.webContents.getURL()) win.close();
+  });
+}
+
+function localPane(guest) {
+  const owner = guest.hostWebContents, wsId = providerSpaces.get(guest);
+  const origin = policy.origin(providerSessions.get(guest.session)?.url);
+  if (owner && wsId && origin && policy.origin(guest.getURL()) === origin &&
+      !deviceOf(owner) && host?.viewers.get(viewerIdOf(owner))?.wsId === wsId)
+    return {owner,wsId};
+}
+
+// Only the isolated provider preload sends this synchronous decision request.
+// Leave scripted windows, remote input, redirects and sign-in flows in Chromium.
+electronIPC.on('provider:linkClick', (event, url) => {
+  const guest = event.sender;
+  const owner = guest.hostWebContents;
+  const localClick = owner && guest.getType() === 'webview' &&
+    event.senderFrame === guest.mainFrame && providerViewer(guest) === owner &&
+    guest.isFocused() && !sharedWeb.screens.get(guest)?.pending;
+  if (!localClick) { event.returnValue = false; return; }
+  if (url && typeof url === 'object') {
+    const pane = localPane(guest);
+    const name = pathLinks.candidate(url.name) || pathLinks.matches(url.text)
+      .find(m => url.offset >= m.start && url.offset <= m.end)?.path;
+    event.returnValue = !!(pane && name);
+    if (pane && name) owner.send('workspace:pathMention',name,pane.wsId);
+    return;
+  }
+  const link = policy.browserLink(providerSessions.get(guest.session),guest.getURL(),url);
+  const handle = !!link && desktop.settings().linkTarget === 'system';
+  event.returnValue = handle;
+  if (handle) void openLink(owner,link,'system',guest).catch(() => {});
+});
+
 function setupProviderPopups(contents, privateView = false) {
   const guard = (event,url) => {
     const target = event.url || url;
@@ -202,12 +271,7 @@ function setupProviderPopups(contents, privateView = false) {
         action: 'allow',
         overrideBrowserWindowOptions: {
           ...(privateView ? { show: false } : {}),
-          webPreferences:{session:contents.session,nodeIntegration:false,contextIsolation:true,sandbox:true,webviewTag:false,webSecurity:true},
-          width: 560,
-          height: 720,
-          autoHideMenuBar: true,
-          backgroundColor: '#ffffff',
-          parent: BrowserWindow.fromWebContents(contents.hostWebContents || contents) || undefined,
+          ...popupOptions(BrowserWindow.fromWebContents(contents.hostWebContents || contents) || undefined,contents.session),
         },
       };
     }
@@ -228,6 +292,15 @@ function setupProviderPopups(contents, privateView = false) {
   });
 }
 
+function secureWebSession(ses) {
+  ses.setUserAgent(chromeUA(ses));
+  ses.webRequest.onBeforeRequest((details,reply) => {
+    const target = details.url;
+    const blocked = details.resourceType === 'mainFrame' && !policy.webURL(target) && target !== 'about:blank';
+    reply({cancel:blocked || target.startsWith('file:')});
+  });
+}
+
 // Per-provider persistent session: keeps the login alive across restarts,
 // spoofs a desktop Chrome UA, and routes downloads into the ACTIVE workspace's
 // inbox/<provider>/ (resolved at download time, so switching spaces re-routes).
@@ -237,12 +310,7 @@ function setupProviderSession(provider, ses = session.fromPartition(partitionFor
   policy.installPermissions(ses,{provider,privateView,confirm:confirmGuest});
   if (ses.__toteReady) return;
   ses.__toteReady = true;
-  ses.setUserAgent(chromeUA(ses));
-  ses.webRequest.onBeforeRequest((details,reply) => {
-    const target = details.url;
-    const blocked = details.resourceType === 'mainFrame' && !policy.webURL(target) && target !== 'about:blank';
-    reply({cancel:blocked || target.startsWith('file:')});
-  });
+  secureWebSession(ses);
 
   ses.on('will-download', (event, item, guest) => {
     // Chromium can only write to local disk, so a remote space downloads into a
@@ -428,6 +496,7 @@ async function createWindow(workspaceId,plan={}) {
     const provider = policy.matchingProvider(configStore.getProviders(),params.partition,params.src);
     if (!pdf && !provider && !livePreview.allows(wc,params)) return event.preventDefault();
     policy.lockGuest(prefs,!!pdf);
+    if (provider) prefs.preload = path.join(__dirname,'..','preload','providerLinks.js');
   });
   wc.on('did-attach-webview',(_event,guest)=>livePreview.attach(wc,guest));
   closeGuard.register(win);
@@ -515,13 +584,24 @@ function focusedWindow() {
   return BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0] || null;
 }
 
-// Popups from embedded webviews (OAuth windows, "open in new tab" links).
-// They MUST open in-app so they share the provider's session partition —
-// otherwise a Google/GitHub login completes in the system browser and the
-// webview never sees the cookies. Only non-web schemes go external.
+// Provider popups (including OAuth) keep the originating session and opener.
 app.on('web-contents-created', (event, contents) => {
   contents.on('context-menu', (_event, params) => {
     const template = editMenu(contents, params, clipboard);
+    const provider = providerSessions.get(contents.session);
+    const pane = provider && localPane(contents);
+    const name = pane && !params.isEditable && pathLinks.candidate(params.selectionText || params.linkURL);
+    if (name) template.unshift({label:'Show in file manager',click:() => {
+      if (!contents.isDestroyed() && localPane(contents)?.wsId === pane.wsId)
+        pane.owner.send('workspace:pathMention',name,pane.wsId);
+    }});
+    const link = provider && policy.browserLink(provider,contents.getURL(),params.linkURL);
+    if (link && contents.getType() === 'webview' && providerViewer(contents)) {
+      const viewer = contents.hostWebContents;
+      const system = desktop.settings().linkTarget !== 'system';
+      template.unshift({label:system ? 'Open in system browser' : 'Open inside Tote',
+        click:() => openLink(viewer,link,system ? 'system' : 'tote',contents).catch(() => {})});
+    }
     if (!template.length) return;
     const owner = contents.hostWebContents || contents;
     Menu.buildFromTemplate(template).popup({ window: BrowserWindow.fromWebContents(owner) || undefined });
@@ -543,7 +623,9 @@ app.on('web-contents-created', (event, contents) => {
     const mod = mac && input.meta && input.alt
       && /^(Arrow(Up|Down|Left|Right)|Key[FWE]|Digit[1-9])$/.test(input.code);
     const palette = cmd && input.shift && !input.alt && (input.code === 'KeyK' || input.code === 'KeyE');
-    if (!pane && !tick && !mod && !palette) return;
+    const zoom = cmd && !input.alt && ['+', '=', '-', '0'].includes(input.key) &&
+      (livePreview.pages.has(contents.session) || contents.session === session.fromPartition('tote-pdf'));
+    if (!pane && !tick && !mod && !palette && !zoom) return;
     event.preventDefault();
     contents.hostWebContents.send('win:key', {
       key: input.key, code: input.code,
@@ -636,6 +718,22 @@ ipcMain.handle('clipboard:writeText', (e, text) => {
 });
 
 ipcMain.handle('document:drafts',(e,req)=>documentVault.run(e.sender.id,req));
+// Chromium manages PDF magnification independently of page zoom. Only
+// invoke fixed commands in the bundled PDF viewer belonging to this window.
+const pdfZoomCommands = new Map([
+  ['in', 'zoomIn()'], ['out', 'zoomOut()'], ['reset', 'fitToWidth()'],
+]);
+ipcMain.handle('document:pdfZoom', async (event, guestId, action) => {
+  const command = pdfZoomCommands.get(action);
+  const guest = Number.isSafeInteger(guestId) && webContents.fromId(guestId);
+  if (!command || !guest || guest.hostWebContents !== event.sender || guest.getType() !== 'webview' ||
+      guest.session !== session.fromPartition('tote-pdf')) return false;
+  const frame = guest.mainFrame.framesInSubtree.find(f =>
+    f.url === 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/index.html');
+  if (!frame) return false;
+  return frame.executeJavaScript("document.querySelector('pdf-viewer').viewport." + command + "; true");
+});
+
 ipcMain.handle('document:preview', (e,request,key) => {
   const wc = e.sender;
   const device = deviceOf(wc);
@@ -734,6 +832,25 @@ ipcMain.handle('workspaces:promote', async (e, id) => {
 
 const localCall = (e, method, ...args) => host.call(method, viewerIdOf(e.sender), args);
 const viewerContext = e => localCall(e, 'local:space');
+ipcMain.handle('workspace:revealMention', async (e, raw, wsId) => {
+  const current = () => !e.sender.isDestroyed() && !deviceOf(e.sender) &&
+    host.viewers.get(viewerIdOf(e.sender))?.wsId === wsId;
+  try {
+    await revealMention(raw,wsId,{
+      space: async () => {
+        const context = await viewerContext(e);
+        if (!current()) throw Error('Workspace changed');
+        return context;
+      },
+      resolve: file => {
+        if (!current()) throw Error('Workspace changed');
+        return localCall(e,'local:resolve',file);
+      },
+      shell,
+    });
+    return true;
+  } catch { return false; }
+});
 ipcMain.handle('files:save', (e, request) => {
   if (!host?.viewers.has(viewerIdOf(e.sender))) throw Error('Not a Tote viewer');
   return downloadFiles.call(e.sender.id, request, async name => {
@@ -1069,6 +1186,7 @@ ipcMain.handle('provider:registerPane', (e, pane) => {
   if (!provider) throw Error('Unknown web provider.');
   if (provider.local) sharedWeb.localOrigins.set(guest, new URL(provider.url).origin);
   sharedWeb.register(pane, guest);
+  providerSpaces.set(guest,pane.wsId);
   desktop.observe(e.sender.id,guest,pane,provider);
 });
 
@@ -1367,6 +1485,12 @@ ipcMain.handle('host:upgrade', e => runHostOperation(async () => {
 }));
 ipcMain.handle('host:startup', (_e, on) => hostStartup.setEnabled(on === true, startupOptions()));
 ipcMain.handle('app:version', () => app.getVersion());
+
+ipcMain.handle('app:openLink', (e, url, destination = desktop.settings().linkTarget) => {
+  const link = policy.webURL(url);
+  if (!link || !['system','tote'].includes(destination)) throw Error('Invalid web link or destination.');
+  return openLink(e.sender, link, destination);
+});
 
 ipcMain.on('app:openExternal', (e, url) => {
   // mailto: is here for links in a rendered doc -- the markdown parser allows

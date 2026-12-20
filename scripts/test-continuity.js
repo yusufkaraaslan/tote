@@ -297,6 +297,16 @@ function viewer(key,x=0) {
   win.getNormalBounds = () => ({x,y:12,width:1200,height:700});
   return win;
 }
+test('desktop link preference defaults to the browser and survives unrelated settings', t => {
+  const {cfg} = store(t);
+  const desktop = new DesktopSession(cfg);
+  assert.equal(desktop.settings().linkTarget,'system');
+  desktop.preferences({linkTarget:'tote'});
+  desktop.preferences({mode:'ask'});
+  assert.throws(()=>desktop.preferences({linkTarget:'file'}),/Invalid link/);
+  assert.equal(new DesktopSession(cfg).settings().linkTarget,'tote');
+});
+
 test('multi-window Quit retains different selections, duplicate provider tabs and geometry',t => {
   const {cfg} = store(t);
   const desktop = new DesktopSession(cfg);

@@ -57,3 +57,18 @@ test('permission prompts check origin, frame, resource, private mode and navigat
   url = 'https://example.org/next';
   assert.equal(await pending,false);
 });
+
+test('only ordinary outbound web links from the configured provider use the browser',()=>{
+  const route = target => policy.browserLink(provider, provider.url, target);
+  assert.equal(route('https://github.com/org/repo?tab=readme#install').href,
+    'https://github.com/org/repo?tab=readme#install');
+  for (const target of ['https://example.org/chat/123','https://accounts.google.com/o/oauth2/auth',
+    'https://github.com/login/oauth/authorize','https://id.example.net/auth/continue',
+    'https://other.example/?client_id=app','https://other.example/sign-in',
+    'https://other.example/start?token=secret','file:///path','javascript:alert(1)',
+    'mailto:user@example.org','https://user:password@example.net','https://example.net/\n']) {
+    assert.equal(route(target),null,target);
+  }
+  for (const source of ['https://untrusted.example','https://example.org/login','about:blank'])
+    assert.equal(policy.browserLink(provider,source,'https://github.com/'),null);
+});

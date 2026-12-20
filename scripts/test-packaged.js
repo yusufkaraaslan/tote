@@ -19,6 +19,15 @@ if(!process.env.TOTE_PACKAGED_ASAR) {
  assert.equal(require(path.join(asar,'package.json')).version,expected);
  assert.equal(require(path.join(asar,'release.json')).version,expected);
  assert(fs.existsSync(path.join(asar,'src/renderer/vendor/xterm.js')));
+ assert(fs.existsSync(path.join(asar,'src/renderer/vendor/addon-web-links.js')));
+ assert(fs.existsSync(path.join(asar,'src/preload/providerLinks.js')));
+ assert(fs.existsSync(path.join(asar,'src/renderer/termPaths.js')));
+ assert.equal(require(path.join(asar,'src/shared/pathLinks')).candidate('src/app.js:15'),'src/app.js');
+ assert(fs.existsSync(path.join(asar,'src/renderer/documentZoom.js')));
+ assert(fs.existsSync(path.join(asar,'src/renderer/termvisualization.js')));
+ const {visualizationPage}=require(path.join(asar,'src/main/visualization'));
+ assert(visualizationPage(Buffer.from('<div style="color:var(--viz-series-1)"></div>')).includes('--viz-series-1:'),
+   'packaged visualization preview includes its stylesheet');
  assert(require(path.join(asar,'src/main/releaseSignature')).projectKey.asymmetricKeyDetails.modulusLength >= 3072);
  // Advisory-bearing build tools must never become runtime dependencies.
  for(const name of ['glob','tar','axe-core','picomatch','minimatch','tinyglobby','node-gyp','app-builder-lib'])

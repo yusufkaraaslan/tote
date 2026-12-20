@@ -122,6 +122,19 @@ See the [operator guide](docs/operations.md) for setup, examples, privacy and li
 
 - Open multiple tabs of the same provider. Provider logins use separate persistent
   browser partitions, and OAuth popups stay in the provider's session.
+- **Settings → Links** controls where desktop chat links to other sites, Markdown
+  web links and terminal URLs open. Tote uses your system browser by default.
+  For Little Zen, set Zen as your default browser and enable **Links from other
+  apps open in Little Zen** in Zen settings. Right-click an ordinary web link
+  to override the preference once. If the system reports a launch failure,
+  Tote opens a sandboxed window. Scripted popups and sign-in flows stay in Tote.
+  Terminal links with hidden destinations ask for confirmation. When a terminal
+  program captures the mouse, it keeps control of clicks.
+- Click a local path in a desktop chat or terminal to select the file in your
+  file manager or open the folder. Relative paths start in the current workspace.
+  Source locations such as `src/main/main.js:42` work too. For a path with spaces,
+  select the full path and right-click to reveal it. Paths outside the workspace,
+  on another device or in SSH spaces stay closed.
 - Agents run in **real PTYs**, so interactive and full-screen terminal programs work.
   On POSIX systems, profiles launch through your login shell to find tools installed
   with shell-managed environments such as nvm, fnm or asdf.
@@ -157,9 +170,22 @@ See the [operator guide](docs/operations.md) for setup, examples, privacy and li
   checks the saved revision and workspace folder, lets you compare edits or save
   a separate copy, and asks which edits to keep when quitting. **Settings →
   Recovery** offers 24-hour encrypted recovery where a secure keyring is available.
+- **Settings → Behavior** lets you set document and terminal text sizes separately
+  for this desktop. Use **−** and **+** in a document header to zoom that pane.
+  Click the percentage to reset, or **Fit** to fit a PDF to the pane width.
+  Zoom stays with the open document when you switch between source and preview.
 - **Previews** include Markdown, SVG, images and PDFs. HTML requires confirmation.
   Choose **Run isolated preview** only for HTML you trust. It can execute scripts
   from the saved project within the preview. External network access is blocked.
+- **Codex visualizations on desktop** can open beside the terminal. If Codex prints
+  “Visualization unavailable on this device.”, click that line or **Find chart**.
+  You can also use **Search → Find visualization**. Choose the saved HTML file in
+  the current workspace, review it, then choose **Run isolated preview**.
+  The message contains no file path, so Tote lets you pick the chart. Recognized
+  chart fragments get basic colors, controls and temporary state in the preview.
+  If the file is missing or needs an online library, **Copy request for Codex**
+  gives you a prompt for a self-contained copy. Paste it into the original chat
+  and review it before sending.
 - **Side-by-side review:** click a file to reuse a document pane, or Cmd/Ctrl-click to
   open another. Clean documents refresh when a file changes; unsaved edits get a
   changed-on-disk prompt before replacement.
@@ -427,6 +453,8 @@ Use **Cmd** on macOS and **Ctrl** on Linux/Windows where shown as Cmd/Ctrl.
 | Switch group | Cmd/Ctrl+Alt+1…9 |
 | Move pane to group | Cmd/Ctrl+Alt+Shift+1…9 |
 | Save document | Cmd/Ctrl+S |
+| Zoom document in or out | Cmd/Ctrl + plus or minus |
+| Reset document zoom or fit PDF to width | Cmd/Ctrl+0 |
 | Toggle document source/preview | Cmd/Ctrl+Alt+E |
 | Newline in terminal prompt | Shift+Enter |
 | Scroll terminal history / jump to ends | Shift+Up/Down / Shift+Home/End |

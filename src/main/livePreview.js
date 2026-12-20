@@ -1,5 +1,6 @@
 const {randomUUID} = require('node:crypto');
 const {installPermissions} = require('./guestPolicy');
+const {visualizationPage} = require('./visualization');
 const LIMIT = 16 * 1024 * 1024;
 const CSP = "default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; " +
   "connect-src 'self'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'self'; worker-src 'none'";
@@ -55,7 +56,8 @@ class LivePreview {
         const file = await next;
         if (!file || typeof file.b64 !== 'string' || file.b64.length > LIMIT * 1.4 ||
             typeof file.type !== 'string' || this.pages.get(ses) !== entry) return denied();
-        const body = Buffer.from(file.b64,'base64');
+        const raw = Buffer.from(file.b64,'base64');
+        const body = asset === 'index.html' && file.type === 'text/html' ? visualizationPage(raw) : raw;
         bytes += body.length;
         if (bytes > LIMIT * 4 || body.length > LIMIT) return denied();
         return new Response(body,{headers:{'Content-Type':file.type,'Content-Security-Policy':CSP,

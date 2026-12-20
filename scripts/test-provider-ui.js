@@ -1,6 +1,6 @@
 // Exercise the real main/preload/provider plumbing with loopback pages and
 // disposable configuration. No user sessions, credentials or workspace files.
-const { app, BrowserWindow, webContents, session, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, webContents, session, clipboard, nativeImage, shell, Menu } = require('electron');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const http = require('node:http'), assert = require('node:assert/strict');
 const updateLogic = require('../src/main/updates');
@@ -98,6 +98,109 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(await first.executeJavaScript('typeof require'), 'undefined');
     assert(!/Electron\//.test(first.getUserAgent()), 'provider UA must use the real Chromium UA without Electron');
     await first.executeJavaScript("document.cookie='fixtureLogin=retained; path=/';document.querySelector('#draft').value='unsent provider draft'");
+    // Use a different origin on the same loopback fixture. Never launch a real browser.
+    const outside = url.replace('127.0.0.1', 'localhost');
+    const opened = [];
+    let refuse = false;
+    shell.openExternal = async href => { opened.push(href); if (refuse) throw Error('No browser'); };
+    const link = outside + '/article?q=1#part';
+    await first.executeJavaScript(`{
+      const anchor = document.createElement('a');
+      anchor.id='article'; anchor.href=${JSON.stringify(link)}; anchor.target='_blank';
+      anchor.textContent='Article'; anchor.style='position:fixed;top:20px;left:240px;padding:12px';
+      document.body.append(anchor);
+    }`);
+    async function clickLink(x=250,y=30) {
+      a.focus(); first.focus();
+      await until(() => first.isFocused(), 'focused provider');
+      for (const type of ['mouseDown','mouseUp'])
+        first.sendInputEvent({type,x,y,button:'left',clickCount:1});
+    }
+    const findLink = async href => until(() => BrowserWindow.getAllWindows()
+      .find(w => w.webContents.getURL() === href), 'Tote link popup');
+    await clickLink();
+    await until(() => opened.length === 1,'ordinary provider link sent to system browser');
+    assert.deepEqual(opened,[link]);
+    assert.equal(BrowserWindow.getAllWindows().length,1);
+    assert.equal(first.getURL(),url+'/');
+    const revealed = [], folders = [];
+    shell.showItemInFolder = target => revealed.push(target);
+    shell.openPath = async target => { folders.push(target); return ''; };
+    const dir = path.join(scratch,'global','src');
+    fs.mkdirSync(dir);
+    const file = path.join(dir,'example.js');
+    fs.writeFileSync(file,'Hello');
+    await first.executeJavaScript(`{
+      const reply = document.createElement('p');
+      reply.id='reply'; reply.style='position:fixed;top:110px;left:20px;margin:0;font:16px monospace';
+      reply.textContent='src/example.js:12 in ';
+      const folder = document.createElement('code');
+      folder.textContent='./src/';
+      reply.append(folder); document.body.append(reply);
+    }`);
+    await clickLink(50,118);
+    await until(()=>revealed.length,'chat path reveals file');
+    assert.deepEqual(revealed,[file]);
+    const folderPoint = await first.executeJavaScript("document.querySelector('#reply code').getBoundingClientRect().left + 8");
+    await clickLink(Math.round(folderPoint),118);
+    await until(()=>folders.length,'chat path opens folder');
+    assert.equal(path.resolve(folders[0]),dir);
+    assert.equal(await run(a,"tote.revealMention('../config/settings.json','global')"),false);
+    assert.equal(await run(a,"tote.revealMention('src/example.js','second')"),false);
+    assert.equal(await run(a,"tote.revealMention('src/missing.js','global')"),false);
+    assert.deepEqual(revealed,[file]);
+    assert.equal(folders.length,1);
+    await first.executeJavaScript("document.querySelector('#reply').remove()");
+    // The native menu offers a one-time override without changing the preference.
+    let menu;
+    const build = Menu.buildFromTemplate;
+    try {
+      Menu.buildFromTemplate = items => ({popup(){ menu = items; }});
+      first.emit('context-menu',{}, {linkURL:link});
+    } finally { Menu.buildFromTemplate = build; }
+    await menu.find(i=>i.label==='Open inside Tote').click();
+    const manual = await findLink(link);
+    assert.equal(manual.webContents.session,first.session);
+    manual.destroy();
+    await first.executeJavaScript(`document.querySelector('#article').href=${JSON.stringify(outside+'/oauth/authorize')}`);
+    await clickLink();
+    const auth = await findLink(outside+'/oauth/authorize');
+    assert.equal(auth.webContents.session, first.session);
+    auth.destroy();
+    await first.executeJavaScript(`document.querySelector('#article').href=${JSON.stringify(link)}`);
+    await first.executeJavaScript("document.querySelector('#article').click()");
+    (await findLink(link)).destroy();
+    assert.deepEqual(opened,[link], 'sign-in and synthetic clicks stay in the provider');
+    refuse = true;
+    await clickLink();
+    const fallback = await findLink(link);
+    assert.equal(fallback.webContents.session, first.session);
+    assert.deepEqual(opened,[link,link]);
+    fallback.destroy();
+    refuse = false;
+    await run(a, `document.querySelector('#btn-settings').click();showSettingsSection('links')`);
+    await until(() => run(a, "!document.querySelector('#set-link-target').disabled"),'link settings');
+    const setTarget = target => run(a, `(async()=>{
+      const s=document.querySelector('#set-link-target');
+      s.value=${JSON.stringify(target)}; await s.onchange();
+      return (await tote.desktopSession({type:'settings'})).linkTarget;
+    })()`);
+    assert.equal(await setTarget('tote'),'tote');
+    await run(a,"document.querySelector('#btn-settings-close').click()");
+    await clickLink();
+    (await findLink(link)).destroy();
+    const mdLink = () => run(a,`mdLinkEl({spans:[],href:${JSON.stringify(link)}},'README.md').click()`);
+    await mdLink();
+    const doc = await findLink(link);
+    assert.notEqual(doc.webContents.session,first.session);
+    assert.notEqual(doc.webContents.session,session.defaultSession);
+    assert.equal(await doc.webContents.executeJavaScript('typeof window.tote'),'undefined');
+    doc.destroy();
+    assert.deepEqual(opened,[link,link]);
+    assert.equal(await setTarget('system'),'system');
+    await mdLink();
+    await until(()=>opened.length===3,'Markdown browser handoff');
+    assert.equal(opened[2],link);
     const { LocalHost } = require('../src/main/localHost');
     const remote = new LocalHost(app.getPath('userData')).client();
     await remote.connect();
@@ -105,6 +208,15 @@ server.listen(0, '127.0.0.1', async () => {
     const request = { wsId: 'global', tabId };
     const frame = await remote.call('web:pane', [request]);
     assert(Buffer.from(frame.image, 'base64').subarray(0, 2).equals(Buffer.from([255, 216])), 'remote viewer gets a JPEG of the live guest');
+    a.focus(); first.focus();
+    await until(()=>first.isFocused(),'focused shared provider');
+    const point = await first.executeJavaScript("({x:250/innerWidth, y:30/innerHeight})");
+    await remote.call('web:pane', [{...request, source:frame.source, input:{type:'click',...point}}]);
+    const sharedPopup = await findLink(link);
+    assert.equal(sharedPopup.webContents.session,first.session);
+    assert.equal(opened.length,3,'phone clicks stay inside the shared provider');
+    sharedPopup.destroy();
+    await first.executeJavaScript("document.querySelector('#article').remove()");
     const click = await first.executeJavaScript("(() => { const r = document.querySelector('#draft').getBoundingClientRect(); return {x:(r.x+5)/innerWidth, y:(r.y+5)/innerHeight}; })()");
     await remote.call('web:pane', [{ ...request, source: frame.source, input: { type:'click', ...click } }]);
     await remote.call('web:pane', [{ ...request, source: frame.source, input: { type:'text', text:'remote editing ' } }]);
@@ -337,7 +449,7 @@ server.listen(0, '127.0.0.1', async () => {
     await until(() => run(a, "document.querySelector('#set-update-status').textContent.includes('is available')"), 'manual check bypasses the earlier no-update result');
     assert.equal(updateFetches, 2, 'two deliberate checks fetch twice even inside the cache lifetime');
     assert.deepEqual(errors, []);
-    console.log('Provider UI passed: sandboxed preload, partition cookies, OAuth, download routing, preserved drafts, local service startup, transient login URLs and fresh manual update checks.');
+    console.log('Provider UI passed: browser routing and fallback, sandboxed preload, partition cookies, OAuth, download routing, preserved drafts, local service startup, transient login URLs and fresh manual update checks.');
     finish(0);
   } catch (error) { console.error(error, errors); finish(1); }
 });

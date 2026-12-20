@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2
+
+- **New terminal** now appears above **Open web** in the desktop sidebar.
+
+- Click file and folder paths in desktop chats and terminals to reveal files or open folders in your system file manager. This works within the active local workspace.
+
+- Open ordinary links from desktop chats, Markdown and terminals in your system browser, including Little Zen when enabled. Choose **Settings → Links → Inside Tote** or right-click a link to override the default once.
+
+- Adjust document and terminal text sizes in **Settings → Behavior** on desktop. Zoom PDFs, images, Markdown, text, code and isolated HTML previews independently in each pane.
+
+- Click “Visualization unavailable on this device.” or **Find chart** in a desktop terminal to find saved HTML charts in the current workspace. The isolated preview supplies basic chart styles and keeps controls local. **Copy request for Codex** helps you ask for an offline copy.
+
+[Release notes](docs/releases/v0.8.2.md)
+
 ## 0.8.1
 
 - Share up to 16 Android files to a workspace inbox. Review names and destinations, follow progress and cancel without overwriting files.

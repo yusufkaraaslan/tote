@@ -1,6 +1,6 @@
 {
-  "version": "0.8.1",
-  "androidVersionCode": 39,
+  "version": "0.8.2",
+  "androidVersionCode": 40,
   "protocol": 1,
   "releasePlatforms": [
     "linux",

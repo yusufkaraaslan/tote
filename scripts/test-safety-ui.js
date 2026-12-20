@@ -16,7 +16,16 @@ async function parent() {
   }
   const site = path.join(dir,'Atlas','site');
   fs.mkdirSync(site);
+  fs.writeFileSync(path.join(site,'notes.md'),'# Notes');
+  fs.writeFileSync(path.join(site,'map.svg'),'<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"/>');
   fs.writeFileSync(path.join(site,'demo.html'),'<!doctype html><title>waiting</title><script src="local.js"></script>');
+  fs.writeFileSync(path.join(site,'chart.html'),`<section>
+    <button class="btn" style="background:var(--viz-series-1)">Change budget</button>
+    <script>
+      document.title = 'Chart ready';
+      document.querySelector('button').onclick = () => window.openai.setWidgetState({budget:75});
+    </script>
+    <script type="module">import "https://example.invalid/plot.js"</script></section>`);
   fs.writeFileSync(path.join(site,'local.js'),'document.title="Local preview";');
   fs.writeFileSync(path.join(site,'restricted.txt'),'Keep this private.');
   fs.writeFileSync(path.join(dir,'Atlas','outside.js'),'document.title="outside"');
@@ -54,9 +63,11 @@ async function viewer() {
   app.setPath('userData',path.join(dir,'profile'));
   app.setPath('sessionData',path.join(dir,'profile'));
   app.on('browser-window-created', (_e,w) => w.webContents.setBackgroundThrottling(false));
-  let delay = 0, refuse = false;
+  let delay = 0, refuse = false, searches = 0, copied = '';
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, async (...args) => {
+    if (channel === 'workspace:find') searches++;
+    if (channel === 'clipboard:writeText') { copied = args[1]; return; }
     if (channel === 'workspace:saveDoc') {
       if (delay) await pause(delay);
       if (refuse) throw Error('Simulated write failure');
@@ -89,7 +100,48 @@ async function viewer() {
     JSON.stringify(text) + "; el.dispatchEvent(new Event('input')); })()", w);
   const disk = () => fs.readFileSync(file(dir),'utf8');
   await ready(win);
-  await run("openFilesPane(); openDoc('site/demo.html')");
+  // Exercise the bundled PDF viewer. Page zoom alone can report success
+  // even when the PDF viewport is still rendering at the previous scale.
+  fs.writeFileSync(path.join(dir,'Atlas','sample.pdf'), await win.webContents.printToPDF({}));
+  await run("openFilesPane(); openDoc('sample.pdf')");
+  await wait("!!document.querySelector('webview.doc-pdf')");
+  const pdf = await until(()=>require('electron').webContents.getAllWebContents()
+    .find(w=>w.getURL().endsWith('/sample.pdf')), 'PDF guest');
+  const frame = await until(()=>pdf.mainFrame.framesInSubtree.find(f=>f.url.startsWith('chrome-extension://')), 'PDF viewer');
+  const zoom = () => frame.executeJavaScript("document.querySelector('pdf-viewer')?.viewport?.getZoom()");
+  await until(()=>frame.executeJavaScript("!!document.querySelector('pdf-viewer')?.documentDimensions"), 'PDF page');
+  const initialZoom = await zoom();
+  const clickZoom = action => run(`document.querySelector('[data-zoom="${action}"]').click()`);
+  await clickZoom('in');
+  await until(async()=>await zoom() > initialZoom, 'PDF zoom in');
+  const magnified = await zoom();
+  await run("document.querySelector('webview.doc-pdf').focus()");
+  await until(()=>pdf.isFocused(), 'PDF focus');
+  for (const type of ['keyDown','keyUp']) pdf.sendInputEvent({type,keyCode:'-',modifiers:['control']});
+  await until(async()=>await zoom() < magnified, 'PDF keyboard zoom out');
+  await clickZoom('reset');
+  await until(()=>frame.executeJavaScript("document.querySelector('pdf-viewer').viewport.fittingType === 'fit-to-width'"), 'fit PDF to width');
+  assert.equal(await run("tote.pdfZoom(" + pdf.id + ", 'invalid')"),false);
+  await run("openDoc('site/map.svg')");
+  await wait("document.querySelector('.doc-image img')?.naturalWidth > 0");
+  await clickZoom('in');
+  await clickZoom('in');
+  await clickZoom('in');
+  assert(await run("document.querySelector('.doc-image').scrollWidth > document.querySelector('.doc-image').clientWidth"));
+  await run("openDoc('site/notes.md')");
+  await wait("!!document.querySelector('.doc-view h1')");
+  assert.equal(await run("document.querySelector('.doc-zoom [data-zoom=reset]').textContent"),'100%');
+  await run("focusActivePaneContent()");
+  const shortcut = keyCode => {
+    for (const type of ['keyDown','keyUp']) win.webContents.sendInputEvent({type,keyCode,modifiers:['control']});
+  };
+  shortcut('=');
+  await wait("document.querySelector('.doc-zoom [data-zoom=reset]').textContent === '110%'");
+  assert.equal(win.webContents.getZoomFactor(),1);
+  assert(await run("parseFloat(getComputedStyle(document.querySelector('.doc-view')).fontSize)>14"));
+  shortcut('0');
+  await wait("document.querySelector('.doc-zoom [data-zoom=reset]').textContent === '100%'");
+  await run("openDoc('site/demo.html')");
   await wait("!!document.querySelector('.html-gate button')");
   assert.equal(await run("document.querySelectorAll('webview').length"),0,'restoring HTML never auto-runs a page');
   await run("document.querySelector('.html-gate button').click()");
@@ -100,6 +152,10 @@ async function viewer() {
   await until(()=>preview.getTitle() === 'Local preview','local script in a trusted HTML preview');
   assert.equal(await preview.executeJavaScript('typeof require + "/" + typeof window.tote'),'undefined/undefined');
   assert.equal(preview.getLastWebPreferences().sandbox,true);
+  await clickZoom('in');
+  await until(()=>preview.getZoomFactor() > 1,'isolated preview zoom');
+  await clickZoom('reset');
+  await until(()=>preview.getZoomFactor() === 1,'isolated preview reset');
   assert.equal(await preview.executeJavaScript("fetch('restricted.txt').then(r=>r.status)"),403);
   assert.equal(await preview.executeJavaScript("fetch('../outside.js').then(r=>r.status)"),403);
   assert.equal(await preview.executeJavaScript("fetch('https://example.invalid/').then(()=>true,()=>false)"),false);
@@ -114,6 +170,14 @@ async function viewer() {
   await wait("document.querySelector('#set-recovery').checked");
   await run("document.querySelector('#btn-settings-close').click();layoutSync().flush()");
   await input('Confidential draft for recovery');
+  await run(`window.draftField = document.querySelector('.doc-src');
+    draftField.setSelectionRange(2,8);
+    const size = document.querySelector('#set-document-size');
+    size.value='150'; size.dispatchEvent(new Event('change'));`);
+  await clickZoom('in');
+  assert(await run(`draftField===document.querySelector('.doc-src') && draftField.selectionStart===2 &&
+    draftField.selectionEnd===8 && parseFloat(getComputedStyle(draftField).fontSize)>18`));
+  await clickZoom('reset');
   const recoveryFile = path.join(dir,'profile','config','document-drafts.json');
   const protectedRows = () => JSON.parse(fs.readFileSync(recoveryFile,'utf8')).rows.length;
   await until(()=>protectedRows()===1,'copy protected on edit');
@@ -135,6 +199,7 @@ async function viewer() {
   await loaded;
   await ready(win);
   await wait("!document.querySelector('#recovery-alert').hidden && document.querySelector('textarea.doc-src')?.value==='External change during crash'");
+  assert.equal(await run("document.querySelector('#set-document-size').value"), '150');
   await run("document.querySelector('#recovery-alert').click()");
   await wait("!!document.querySelector('#recovery-list button')");
   await run("document.querySelector('#recovery-list button').click()");
@@ -198,7 +263,34 @@ async function viewer() {
   await input('Tentative');
   await run('spawnTerm(state.profiles[0])');
   await wait('[...state.terms.values()].some(t => t.alive)');
-  await run('window.shell = [...state.terms.values()][0]; window.review = newGroup().id; saveViews(); layoutSync().flush()');
+  // A real PTY prints the Codex fallback without exposing a path. No file
+  // search until a user asks, no scripts until a separate confirmation.
+  const output = "printf '\\n  Visualization unavailable on this device.\\n'\r";
+  await run(`window.shell = [...state.terms.values()][0]; shell.term.input(${JSON.stringify(output)},true)`);
+  await wait("!!shell.pane.ctrls.querySelector('.find-chart:not([hidden])')");
+  assert.equal(searches,0);
+  assert.equal(copied,'');
+  await run("shell.pane.ctrls.querySelector('.find-chart').click()");
+  await wait("document.querySelectorAll('.finder[open] .find-result').length === 2");
+  assert.equal(await run("document.querySelector('.finder .find-input').value"),'.html');
+  await run("document.querySelector('.find-chart-help button').click()");
+  await until(()=>copied.includes('self-contained .html'),'offline chart request copied');
+  assert(!copied.includes(dir));
+  await run("[...document.querySelectorAll('.finder .find-result')].find(el=>el.textContent.includes('site/chart.html')).click()");
+  await wait("!!document.querySelector('.html-gate button')");
+  assert(await run("isDirty(did) && docState(did).text === 'Tentative' && !document.querySelector('webview.doc-html')"));
+  await run("document.querySelector('.html-gate button:last-child').click()");
+  const chart = await until(()=>require('electron').webContents.getAllWebContents()
+    .find(w=>w.getURL().startsWith('tote-preview://') && w.getTitle()==='Chart ready'),'isolated chart');
+  assert.equal(chart.getLastWebPreferences().sandbox,true);
+  assert.equal(await chart.executeJavaScript('typeof require + "/" + typeof window.tote'),'undefined/undefined');
+  assert.equal(await chart.executeJavaScript("fetch('https://example.invalid/').then(()=>true,()=>false)"),false);
+  await until(()=>chart.executeJavaScript("document.querySelector('[role=status]')?.textContent.includes('online script')"),
+    'explain blocked chart dependencies without allowing network access');
+  assert(await chart.executeJavaScript("getComputedStyle(document.body).getPropertyValue('--viz-series-1').trim()"));
+  assert.equal(await chart.executeJavaScript("document.querySelector('button').click(); window.openai.widgetState.budget"),75);
+  assert.equal(await run("focusedDoc().path"),'site/chart.html');
+  await run('closePane(tiles().focus); window.review = newGroup().id; saveViews(); layoutSync().flush()');
   await run('removeWorkspace(activeWorkspace())');
   const stillAlive = () => run('tote.ptyList().then(items => items.some(s => s.id === shell.sid && s.alive))');
   assert(await stillAlive());

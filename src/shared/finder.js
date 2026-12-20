@@ -7,7 +7,7 @@
     if (text) element.textContent = text;
     return element;
   }
-  function show({search,where,jump,files,openFile,terminal,notify,initial}) {
+  function show({search,where,jump,files,openFile,terminal,notify,initial,fileQuery='',fileHelp}) {
     const dialog = el('dialog','finder'), tabs = el('div','find-tabs');
     const input = el('input','find-input'), status = el('div','find-status');
     const list = el('div','find-list'), close = el('button','find-close','×');
@@ -34,9 +34,10 @@
     list.setAttribute('role','listbox');
     list.setAttribute('aria-label','Search results');
     dialog.append(title,bar,context,status,list);
+    if (fileHelp) context.after(fileHelp);
     const labels = {jump:'Jump to',files:'Files',terminal:'Terminal'};
     const hints = {jump:'Search agents, spaces, groups, panes and commands',files:'Find files in this workspace',terminal:'Find text in this terminal'};
-    const queries = {}, controls = {};
+    const queries = {files:fileQuery}, controls = {};
     let mode, index, timer, job, output;
     for (const [key,enabled] of Object.entries({jump,files,terminal})) if (enabled) {
       const button = controls[key] = el('button','',labels[key]);
@@ -58,6 +59,7 @@
       for (const [m,button] of Object.entries(controls)) button.setAttribute('aria-pressed',String(mode===m));
       context.hidden = mode === 'jump';
       label.hidden = mode !== 'files';
+      if (fileHelp) fileHelp.hidden = mode !== 'files';
       if (mode === 'terminal' && output == null) output = terminal();
       refresh();
       input.focus();

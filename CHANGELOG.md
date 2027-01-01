@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3
+
+- Edit CLI agent arguments from **Settings → CLI agents**, including adding `--yolo` to OpenCode, and enter arguments when adding a new agent.
+
+[Release notes](docs/releases/v0.8.3.md)
+
 ## 0.8.2
 
 - **New terminal** now appears above **Open web** in the desktop sidebar.

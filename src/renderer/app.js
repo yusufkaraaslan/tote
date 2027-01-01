@@ -38,7 +38,7 @@ function toast(msg, kind = '') {
 }
 
 /* ---------------- input modal (Electron lacks window.prompt) ---------------- */
-function askInput(title, initial = '') {
+function askInput(title, initial = '', { allowEmpty = false } = {}) {
   return new Promise((resolve) => {
     const modal = $('#input-modal');
     $('#input-title').textContent = title;
@@ -52,10 +52,11 @@ function askInput(title, initial = '') {
       $('#input-ok').onclick = $('#input-cancel').onclick = field.onkeydown = null;
       resolve(val);
     };
-    $('#input-ok').onclick = () => done(field.value.trim() || null);
+    const read = () => field.value.trim() || (allowEmpty ? '' : null);
+    $('#input-ok').onclick = () => done(read());
     $('#input-cancel').onclick = () => done(null);
     field.onkeydown = (e) => {
-      if (e.key === 'Enter') done(field.value.trim() || null);
+      if (e.key === 'Enter') done(read());
       if (e.key === 'Escape') done(null);
     };
   });
@@ -4006,6 +4007,24 @@ $('#set-update-open').onclick = async () => {
   } catch { $('#set-update-status').textContent = 'Could not open the download page. Try checking again.'; }
 };
 
+function splitProfileArgs(text) {
+  const out = [];
+  let cur = '', quote = '', has = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = '';
+      else if (ch === '\\' && quote === '"' && i + 1 < text.length) { cur += text[++i]; has = true; }
+      else { cur += ch; has = true; }
+    } else if (ch === '"' || ch === "'") { quote = ch; has = true; }
+    else if (ch === '\\' && i + 1 < text.length) { cur += text[++i]; has = true; }
+    else if (/\s/.test(ch)) { if (has) { out.push(cur); cur = ''; has = false; } }
+    else { cur += ch; has = true; }
+  }
+  if (has) out.push(cur);
+  return out;
+}
+
 function renderSettings() {
   // spaces
   const wHost = $('#settings-workspaces');
@@ -4098,6 +4117,15 @@ function renderSettings() {
           r.row.insertBefore(b, r.row.querySelector('button'));
         }
       }, () => { r.sub.textContent = 'could not check'; });
+      const eb = r.button('edit args', async () => {
+        const value = await askInput('Arguments for ' + p.name + ' (e.g. --yolo)', (p.args || []).join(' '), { allowEmpty: true });
+        if (value === null) return;
+        p.args = splitProfileArgs(value);
+        state.cliAvail.clear();
+        await tote.saveCliProfiles(state.profiles);
+        renderSettings();
+      });
+      eb.title = 'Edit command-line arguments';
     }
     r.button('remove', async () => {
       if (!confirm('Remove profile "' + p.name + '"?')) return;
@@ -4294,11 +4322,12 @@ $('#np-add').onclick = async () => {
 $('#nc-add').onclick = async () => {
   const name = $('#nc-name').value.trim();
   const cmd = $('#nc-cmd').value.trim();
+  const args = splitProfileArgs($('#nc-args').value);
   if (!name) return;
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + Date.now().toString(36);
-  state.profiles.push({ id, name, command: cmd, args: [] });
+  state.profiles.push({ id, name, command: cmd, args });
   state.cliAvail.clear();
-  $('#nc-name').value = $('#nc-cmd').value = '';
+  $('#nc-name').value = $('#nc-cmd').value = $('#nc-args').value = '';
   await tote.saveCliProfiles(state.profiles);
   renderSettings();
 };
